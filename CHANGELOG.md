@@ -7,6 +7,251 @@ Versions follow the project's `YYYYMMDD.NNNNN` release scheme; the git tag is th
 version prefixed with `v` (for example `v20260719.10000`). Database migrations
 apply automatically on startup — always take a database backup before upgrading.
 
+## [20261130.10000] - 2026-11-30
+
+First release since `v20260807.10002` (2026-08-07), covering 790 merged pull
+requests. The Content Security Policy is now fully enforced, with no inline
+styles or handlers in the templates. Public and admin pages meet WCAG AA
+contrast in light and dark mode, with correct heading levels, named controls,
+and field help and errors linked to their fields. Editors get an Image Library
+with shared alt text, a third menu level, richer calendar events and blog
+feeds. The look is rebuilt on design tokens, with dark mode and a redesigned
+admin console. Forms gain spam and privacy options, confirmation emails and
+file upload fields.
+
+### Added
+- Image Library: upload from the Media Library page, store alt text once and
+  use it wherever the image appears, find duplicates, and set a focal point
+  for cropped views (#1193, #1325, #1326, #1374, #1375, #1444). Image usage is
+  tracked across pages, stylesheets and settings, so unused images can be
+  found (#1313, #1344, #1381).
+- Blog: Atom feeds, off by default, with a title per blog and a per-post
+  opt-out (#1185, #1419, #1548, #2045). Curated posts can link to the article
+  they cite (#1420, #1958), a post can have a share image (#1975), and a
+  showcase view shows images uncropped (#1428).
+- Calendar: events can carry an address, an image and social card, an
+  organizer and speaker, and ticket details (#1888, #1889, #1911, #1924,
+  #2092). A single event has its own page layout (#1896).
+- Navigation: a third menu level in the data, the menu editor, the header and
+  the public site, with drag and drop between levels (#1733, #1746, #1760,
+  #1774, #1794). The menu editor holds adds and deletes until Save and
+  suggests page paths as you type (#1234, #1272).
+- Web Pages list: filtering, sorting and export (#1127), flags for pages
+  missing from the menu or without a description (#1271, #1716), and a report
+  of redirects whose target is gone (#1948).
+- Templates: a page to browse every template (#1262) and a starter template
+  with a news sidebar (#1226).
+- Site pieces: a `/subscribe` page (#1255), a full-width search bar (#1252),
+  separate header and footer logo colors with a dark-mode logo (#1309, #1317),
+  and an optional "Last updated" line under content (#1707).
+- Widgets: upcoming federal holidays (#1560), a compact news sidebar (#1216),
+  and weather from the National Weather Service API (#1304).
+- Forms: a hidden honeypot field (#1159), an optional privacy notice (#1160),
+  an optional confirmation email to the submitter (#1161), a one-click review
+  link in the notification (#1165), and a Send Test Email button (#1157). Form
+  Data shows each submission's review state (#2051), review actions are
+  audit-logged (#1164), and the CSV export includes field values (#1150).
+  Accepted submissions are reported to Google Analytics as `generate_lead`
+  (#2074, #2117).
+- Form file uploads, behind a feature flag and off by default. Each file is
+  checked for size and type, images are rebuilt so only their pixels are
+  stored, and files are scanned with ClamAV and served only to reviewers
+  (#2161-2166, #2168). Images are limited to JPEG and PNG, and a site can turn
+  off the scan for them (#2200).
+- Dark mode for the base palette, tables and components (#1452, #1665).
+- Design tokens: stylesheet colors route through theme tokens generated from a
+  few base hues, and type sizes follow one scale (#1431, #1432, #1577, #1621,
+  #1804).
+- Structured data for search engines: events, news articles, breadcrumbs, the
+  organization, videos and the site itself (#1183, #1369, #1796, #1829,
+  #1911). A widget can set a page's Open Graph type and image (#1357, #1361).
+- Reports: traffic by bot (#1144), downloads (#1892), a time-range control on
+  the session charts (#1718), admin-curated High-Value Search Terms (#1148),
+  and a zero-result alert based on failed searches (#1918).
+- Admin tools: the Health Dashboard records recent service errors (#1128), the
+  job queue dashboard shows error messages (#1126), a report lists schema
+  objects the code needs that the database lacks (#1758), and a CSP Violations
+  page shows what the policy refused and where it was first seen (#1476,
+  #2153).
+- Accounts: a break-glass administrator account whose every use alerts the
+  other administrators (#1555, #1713). The user page shows whether a setup
+  link is outstanding and lets an admin copy it instead of reissuing it
+  (#1838, #1841). Any account can be deleted, with its content kept under a
+  holding account (#2141). People can show the password they're typing
+  (#1706).
+- Email: STARTTLS for SMTP (#1332), branded emails (#1714), and workflow
+  emails that can address everyone holding a capability (#1554).
+- REST API: write endpoints for mailing list members (#1122) and an OpenAPI
+  spec for every endpoint (#2198).
+- Single sign-on has a settings page instead of database updates (#1600).
+- A `security.txt` file served from settings (#1907).
+- Carousels have a pause control and respect reduced-motion settings (#1224,
+  #1228).
+- Server settings: `CMS_CLIENT_IP_HEADER` for sites behind a proxy (#1676) and
+  `DB_MAX_POOL_SIZE` for the connection pool (#2032).
+- Build checks that fail on a regression: inline handlers and styles (#1227,
+  #2000), heading levels (#1662), token contrast (#1496), unnamed icon-only
+  controls (#1964), unlinked field help (#2184), security headers (#1709),
+  admin menu permissions (#1770) and code style (#1703). Every upgrade
+  migration runs on every build (#1801), and a migration that transforms data
+  needs a test (#1781).
+
+### Changed
+- Redesigned admin console with a warm palette, a new sidebar and a clearer
+  type hierarchy, and its own color scheme setting (#1579, #1669, #1670,
+  #1678, #1806).
+- Settings screens are grouped on a page instead of listed in the menu
+  (#1783), settings for a switched-off module are hidden (#1766), and settings
+  labels use sentence case (#1204).
+- The template catalog has accurate names and example content (#1286, #1291,
+  #1295).
+- Starter content for new installs: rewritten FAQ and Contact examples (#1301)
+  and a seeded About Us page (#1141).
+- Images: resized versions are encoded as WebP (#1901), there is a new 400px
+  size (#1426), and images wider than 1600px are downscaled when they enter
+  the library (#2113). Admin-run backfills cover existing images (#1902,
+  #2129).
+- Caching and compression: version-stamped styles and scripts, fonts and
+  images are cached long-term (#1828, #1874, #1880), and generated pages are
+  compressed in the application (#1878).
+- Fewer database queries per page: caching page-link lookups removes about 50
+  queries per page, and image lookups are remembered within a render (#2035,
+  #2036).
+- Faster first paint: the first hero image loads eagerly, the hero slider no
+  longer shifts the page, and web fonts use `font-display: swap` (#1815,
+  #1819, #1821).
+- The application image is half the size (#1897) and runs Tomcat 11 on Ubuntu
+  24.04 with security updates applied (#2075, #2079). The application waits
+  for the database at startup instead of failing (#2088).
+- Upload areas state the size limit, now 50 MB (#1346), and file lists show
+  type icons (#1580, #1599).
+- The video widget recognizes the links YouTube and Vimeo hand out (#1798),
+  and hand-written YouTube embeds use the no-cookie host (#1623).
+- A themed button's text color is derived from its fill, so it stays readable
+  (#1543).
+- Mailing lists have a stable id that survives a rename (#1729) and a required
+  title (#1736).
+- The invitation email is rebuilt (#1450), and the form notification subject
+  is clearer (#1658).
+- Calendar dates follow the site timezone (#1417).
+- Account lockout thresholds are settings (#1694).
+- Top Pages leaves out static files and non-page paths (#1259, #1742).
+- Library updates: TinyMCE 8 (#2124), mermaid 12 (#2143), PrismJS 1.30
+  (#1930), JobRunr 9 (#2071) and Stripe's Java library 34 (#2070), plus 82
+  Dependabot updates to Java libraries, base images and build actions. Files
+  that no page can load were removed from the package (#1882, #1890), and so
+  was the RestFB library, which nothing used (#2214).
+
+### Fixed
+- Contrast meets WCAG AA in light and dark mode across calendars, buttons,
+  labels, the page editor and admin panels (#1485, #1500, #1505, #1512,
+  #1521).
+- Heading levels: a blog post's title is the page's `h1` (#1522), widget
+  titles are `h2` (#1562, #1612), and about 45 heading skips in admin pages
+  are fixed (#1663, #1664).
+- Controls have accessible names: icon-only buttons on public and admin pages
+  (#1964, #1965) and 47 admin form controls (#1995).
+- Form errors and help are linked to their fields: validation errors (#1960),
+  settings help (#2178), and help on the calendar, form-builder and other
+  admin forms (#2186-2188).
+- Sign-up and payment forms: fields are labeled and marked for autocomplete
+  (#2183, #2185), and status messages are announced (#2190).
+- Keyboard: the focus ring is restored on links, buttons and inputs (#1504,
+  #1985), and submenus expose whether they're open (#1756). Password managers
+  can fill the sign-in form (#1932).
+- Video captions pass through the content filter (#1466, #1629).
+- About 20 fixes for controls the security policy had silently broken: delete
+  buttons, pickers, uploads and reordering (#1134, #1202, #1334-1340).
+- Forms: checkbox fields (#1136, #1138), default values (#1655), and values
+  kept when a form redisplays with an error (#1596, #1672).
+- Pages that silently failed to save (#1249, #1270), search results missing
+  pages that aren't in the menu (#1752), and the favicon served where browsers
+  ask for it (#1887).
+- Crawling: template routes stay out of `sitemap.xml` and `llms.txt` (#1401),
+  account and utility pages stay out of search indexes (#2022), paginated
+  listings point to themselves (#1899), a trailing-slash URL redirects instead
+  of returning 404 (#1846), and breadcrumbs skip parents with no published
+  page (#2194).
+- Email: the retry actually runs (#1125), and an admin is no longer told an
+  invitation went out when mail isn't configured (#1411).
+- A mailing-list signup form can't create a new list from a mistyped name
+  (#1727).
+- Long entries are refused with a message instead of failing at the database
+  (#1751, #1883, #2112).
+### Security
+- The Content Security Policy is fully enforced. Styles, fonts, images, embeds
+  and network calls each have a rule, with `default-src 'self'` behind them
+  (#1447, #1471, #1472, #2154).
+- No inline styles: templates and page content no longer carry `style`
+  attributes, so the policy needs no `'unsafe-inline'` (#2001, #2014).
+- Embeds come only from allowed hosts, checked when content is saved and again
+  by the browser (#1472). A stored cross-site scripting hole in iframe
+  addresses is closed (#1474).
+- Security headers on every response: HSTS with `includeSubDomains`,
+  `nosniff`, Cross-Origin-Resource-Policy, Permissions-Policy and COOP (#1826,
+  #1913, #1936, #1949).
+- Administrators can't act on accounts that outrank them: password resets,
+  unlocking, unsuspending, and changing an email or username (#1843, #1845,
+  #1850, #1856).
+- An MFA policy that would lock everyone out is refused (#1553).
+- Account links: setup links expire (#1840), setup and password-reset links
+  carry their token in the URL path (#1813), and a password-reset request no
+  longer reveals whether an address exists or destroys an outstanding link
+  (#1864, #1866).
+- Sign-in: single sign-on refuses suspended accounts (#2151), and permissions
+  are re-read on every request (#2150).
+- Restricted content: the Internal page flag limits who can view a page
+  (#1700), the content API checks page access (#1712), and wiki search
+  respects access (#2084).
+- An optional data-only database login. With `DB_MIGRATION_USER` and
+  `DB_MIGRATION_PASSWORD` set, migrations run as a separate login that owns
+  the schema, and the login the application uses for every request can only
+  read and write rows. With neither set, nothing changes (#2201).
+- Captcha fails closed: a misconfigured captcha no longer accepts every
+  submission (#1618), and reCAPTCHA is verified through Google's Enterprise
+  API (#1631).
+- Database driver: the PostgreSQL JDBC driver moves to 42.7.15, which fixes
+  flaws in how the driver reads SQL text that could let part of a string
+  literal run as SQL (GHSA-4743-5rfh-f7mp, #2213).
+- Database image: 32 pull requests assessed new, unfixable CVEs in the
+  database image and recorded each result in the VEX document. The generator
+  that writes it was repaired (#1470, #1473, #2056).
+- Release integrity: the attestation covers the right image digest (#1644),
+  the SBOM format is pinned (#1649), the secret scanner is pinned (#2068), and
+  a failed publish opens an issue instead of notifying one person (#1451).
+
+### Upgrade notes
+- Drop-in WAR replacement. 69 database migrations run automatically on
+  startup, adding 5 tables, 37 columns and 34 settings. Take a database backup
+  first.
+- Java 21, Tomcat 11.0.x and PostgreSQL 17 with PostGIS 3 are the supported
+  baseline.
+- Inline styles stop working. `style` attributes in page content no longer
+  apply, and custom templates can't use inline handlers or styles (#2001,
+  #2014).
+- Embeds from hosts outside the built-in list need adding to
+  `security.iframe.allowedHosts` (#1472).
+- HSTS now sends `includeSubDomains`, which covers subdomains of the host that
+  serves the site (#1936).
+- A captcha with missing keys now rejects submissions instead of accepting
+  them (#1618). Google reCAPTCHA keys are verified through the Enterprise API
+  (#1631).
+- The content API now requires access to a page that shows the content
+  (`security.contentApi.enforcePageAccess`, on by default) (#1712).
+- Images wider than 1600px are downscaled on upload (#2113). Existing images
+  change only when an admin runs the backfill.
+- Mailing lists need a title (#1736).
+- Account setup links expire (#1840).
+- Off by default: blog feeds (`site.feed.xml`), form file uploads
+  (`features.form-file-uploads`) and SMTP STARTTLS (`mail.starttls`).
+- `security.txt` is on by default and served at `/.well-known/security.txt`.
+  Set the security contact (#1907).
+- For whoever runs the server: `CMS_CLIENT_IP_HEADER` for sites behind a proxy
+  (#1676), `DB_MAX_POOL_SIZE` for the connection pool (#2032), and an
+  application image based on Tomcat 11 and Ubuntu 24.04 (#2079).
+- Major library versions: JobRunr 9 (#2071), Stripe's Java library 34 (#2070)
+  and TinyMCE 8 (#2124).
+
 ## [20260807.10002] - 2026-08-07
 
 Third tagged release since `v20260719.10000` (2026-07-20): the governed
