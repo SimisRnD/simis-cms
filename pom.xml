@@ -101,7 +101,6 @@
     <playwright.version>1.65.1</playwright.version>
     <postgresql.version>42.7.15</postgresql.version>
     <rabbitmq.version>5.38.0</rabbitmq.version>
-    <restfb.version>2026.11.0</restfb.version>
     <rome-rss.version>2.1.0</rome-rss.version>
     <slf4j.version>2.0.20</slf4j.version>
     <square.version>24.0.0.20220921</square.version>
@@ -406,11 +405,6 @@
       <groupId>io.github.classgraph</groupId>
       <artifactId>classgraph</artifactId>
       <version>${classgraph.version}</version>
-    </dependency>
-    <dependency>
-      <groupId>com.restfb</groupId>
-      <artifactId>restfb</artifactId>
-      <version>${restfb.version}</version>
     </dependency>
     <dependency>
       <groupId>com.rometools</groupId>

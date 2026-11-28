@@ -30,7 +30,6 @@ SimIS CMS is built on the work of many open-source projects and data providers. 
    libphonenumber              Apache   Phone number validation                           https://github.com/google/libphonenumber
    PostgreSQL                  BSD      Database driver                                   https://jdbc.postgresql.org
    RabbitMQ                    Apache   RabbitMQ java client library                      https://www.rabbitmq.com/java-client.html
-   RestFB                      MIT      Facebook Graph API client                         https://github.com/restfb/restfb
    ROME                        Apache   RSS                                               https://github.com/rometools/rome
    SLF4j                       MIT      Logger                                            https://github.com/qos-ch/slf4j
    Square                      Apache   Java bindings for SquareUp.com                    https://github.com/square/square-java-sdk
