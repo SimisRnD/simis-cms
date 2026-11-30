@@ -144,6 +144,68 @@ class WebVitalsWidgetTest extends WidgetBase {
     Assertions.assertEquals("unknown", s.getTtfbStatus());
   }
 
+  /** Builds a summary with the given rating for LCP, CLS, INP, FCP and TTFB, in that order. */
+  private static WebVitalsWidget.VitalsSummary rated(String lcp, String cls, String inp, String fcp, String ttfb) {
+    WebVitalsWidget.VitalsSummary s = new WebVitalsWidget.VitalsSummary("/page");
+    s.lcpStatus = lcp;
+    s.clsStatus = cls;
+    s.inpStatus = inp;
+    s.fcpStatus = fcp;
+    s.ttfbStatus = ttfb;
+    return s;
+  }
+
+  @Test
+  void overallScoreIs100WhenEveryMetricIsGood() {
+    Assertions.assertEquals(100, rated("good", "good", "good", "good", "good").getOverallScore());
+  }
+
+  @Test
+  void overallScoreIsZeroWhenEveryMetricIsPoor() {
+    Assertions.assertEquals(0, rated("poor", "poor", "poor", "poor", "poor").getOverallScore());
+  }
+
+  /**
+   * Regression test: a poor rating used to be left out of the average, the same as a metric with
+   * no data, so a page that was poor on LCP and TTFB and good on the rest scored 100.
+   */
+  @Test
+  void overallScoreCountsAPoorMetricAsZeroInsteadOfLeavingItOut() {
+    Assertions.assertEquals(60, rated("poor", "good", "good", "good", "poor").getOverallScore());
+  }
+
+  @Test
+  void overallScoreCountsNeedsWorkAsHalf() {
+    Assertions.assertEquals(50, rated("needsWork", "needsWork", "needsWork", "needsWork", "needsWork").getOverallScore());
+    Assertions.assertEquals(90, rated("good", "good", "needsWork", "good", "good").getOverallScore());
+    Assertions.assertEquals(50, rated("good", "needsWork", "poor", "needsWork", "needsWork").getOverallScore());
+  }
+
+  @Test
+  void overallScoreLeavesOutMetricsWithNoData() {
+    Assertions.assertEquals(100, rated("good", "good", "unknown", "good", "good").getOverallScore());
+    Assertions.assertEquals(75, rated("good", "needsWork", "unknown", "unknown", "unknown").getOverallScore());
+    Assertions.assertEquals(50, rated("poor", "good", "unknown", "unknown", "unknown").getOverallScore());
+  }
+
+  @Test
+  void overallScoreIsZeroWhenNoMetricHasData() {
+    Assertions.assertEquals(0, new WebVitalsWidget.VitalsSummary("/page").getOverallScore());
+  }
+
+  @Test
+  void overallScoreReflectsAPoorMetricInASummaryBuiltFromRows() {
+    List<Map<String, Object>> rows = List.of(
+        row("/slow", "CLS", 0.05, 120, "2026-08-05"), // good
+        row("/slow", "LCP", 5000, 120, "2026-08-05")); // poor
+
+    WebVitalsWidget.VitalsSummary s = new WebVitalsWidget().summarizeByUrl(rows).get("/slow");
+
+    Assertions.assertEquals("poor", s.getLcpStatus());
+    Assertions.assertEquals("good", s.getClsStatus());
+    Assertions.assertEquals(50, s.getOverallScore(), "one poor and one good metric must average to 50, not 100");
+  }
+
   @Test
   void executeDefaultsTrendToTheSlowestSummaryUrlLcpAnd30Days() throws SQLException {
     List<String> trendUrls = List.of("/checkout", "/pricing");
