@@ -45,7 +45,7 @@ public class AccountValidationWidget extends GenericWidget {
   static String NOT_FOUND_JSP = "/login/account-confirmation-not-found.jsp";
   static String FINISHED_JSP = "/login/account-confirmation-finished.jsp";
 
-  static final String BASE_PATH = "/validate-account";
+  public static final String BASE_PATH = "/validate-account";
 
   /**
    * Resolve the account token from the request. Prefer it as a path segment

@@ -23,6 +23,8 @@ import com.simisinc.platform.infrastructure.database.SqlValue;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
+import java.util.Set;
+
 /**
  * Stores Core Web Vitals metrics in the database.
  *
@@ -50,6 +52,33 @@ public class WebVitalsCollector {
 
   private static Log LOG = LogFactory.getLog(WebVitalsCollector.class);
   private static final String[] PRIMARY_KEY = new String[]{"id"};
+
+  /** The longest a timing metric is believed, in milliseconds: ten minutes. */
+  static final double MAX_TIMING_MS = 600_000;
+
+  /** The largest layout shift score that is believed. Real pages score well under 10. */
+  static final double MAX_LAYOUT_SHIFT = 100;
+
+  /** The ratings the collector assigns; anything else a client sends is not stored. */
+  static final Set<String> RATINGS = Set.of("good", "needs-improvement", "poor");
+
+  /**
+   * Whether a reported value could have come from a real page view. The endpoint is anonymous, so
+   * a value is the client's word and nothing more: one that is negative, not a number, or far
+   * beyond what a browser reports would skew every percentile it is averaged into, and one too
+   * large for the column would fail the insert.
+   */
+  static boolean isPlausible(String metricType, double value) {
+    if (Double.isNaN(value) || Double.isInfinite(value) || value < 0) {
+      return false;
+    }
+    return value <= ("CLS".equals(metricType) ? MAX_LAYOUT_SHIFT : MAX_TIMING_MS);
+  }
+
+  /** @return the rating if it is one the collector assigns, otherwise null */
+  static String knownRating(String rating) {
+    return rating != null && RATINGS.contains(rating) ? rating : null;
+  }
 
   /**
    * Store a collection of metrics for a page load.
@@ -80,9 +109,9 @@ public class WebVitalsCollector {
       }
 
       Double value = metricNode.path("value").asDouble(-1);
-      String rating = metricNode.path("rating").asText(null);
+      String rating = knownRating(metricNode.path("rating").asText(null));
 
-      if (value < 0) {
+      if (!isPlausible(metricType, value)) {
         LOG.debug("Skipping invalid value for " + metricType + ": " + value);
         continue;
       }

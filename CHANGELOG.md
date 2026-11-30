@@ -207,9 +207,9 @@ file upload fields.
   `DB_MIGRATION_PASSWORD` set, migrations run as a separate login that owns
   the schema, and the login the application uses for every request can only
   read and write rows. With neither set, nothing changes (#2201).
-- Captcha fails closed: a misconfigured captcha no longer accepts every
-  submission (#1618), and reCAPTCHA is verified through Google's Enterprise
-  API (#1631).
+- Captcha: a misconfigured captcha no longer accepts every submission. The
+  form shows the built-in image captcha instead (#1618). reCAPTCHA can be
+  verified through Google's Enterprise API (#1631).
 - Database driver: the PostgreSQL JDBC driver moves to 42.7.15, which fixes
   flaws in how the driver reads SQL text that could let part of a string
   literal run as SQL (GHSA-4743-5rfh-f7mp, #2213).
@@ -233,9 +233,10 @@ file upload fields.
   `security.iframe.allowedHosts` (#1472).
 - HSTS now sends `includeSubDomains`, which covers subdomains of the host that
   serves the site (#1936).
-- A captcha with missing keys now rejects submissions instead of accepting
-  them (#1618). Google reCAPTCHA keys are verified through the Enterprise API
-  (#1631).
+- A captcha with missing keys now shows the built-in image captcha instead of
+  accepting every submission (#1618). To verify Google reCAPTCHA through the
+  Enterprise API, set `captcha.google.projectid` and `captcha.google.apikey`;
+  without them the earlier verification endpoint is still used (#1631).
 - The content API now requires access to a page that shows the content
   (`security.contentApi.enforcePageAccess`, on by default) (#1712).
 - Images wider than 1600px are downscaled on upload (#2113). Existing images
