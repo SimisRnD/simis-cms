@@ -9,17 +9,27 @@ SimIS CMS comes out-of-the-box with modules, easy setup, and powerful developer 
 
 ## Features
 
-- **CMS**: Site Map, Web Pages (Templates, UI Designer, SEO, Searchable) with Content and Images, HTML Editor, CSS Editor, Blogs, Form Data, Calendars, Folders and Files, Mailing Lists, Videos, Wikis, Search, Site Alerts, Form Pop-Ups, Sticky Header and Buttons, Responsive, Bot Detection
-- **Analytics**: Privacy-First Tracking of Sessions, Hits, Geolocation, Content, Searches, and Referrals; Cookieless Mode; IP Anonymization; Do-Not-Track / GPC Honoring; Charts; xAPI; Pixels
-- **Data Integration**: Datasets (CSV, TSV, JSON, GeoJSON, and RSS sources), Collections (Profiles, Geolocation, Multiple Categories, Relationships, Custom Fields, Indexed, Searchable), Data Sources
-- **Collaboration**: Users (Register, Validation, Login, Invite), User Groups, Collection Membership and Permissions, Chat
-- **E-commerce**: Products, SKUs, Categories, Customers, Orders, Account Management, Shipping Methods, Carriers, Tracking Numbers, Pricing Rules (Constraints, Discounts, and Promos)
-- **CRM**: Forms, Leads & Customers, Orders
-- **Settings**: Theme, Site SEO, Social Media, Mail Server, Maps, Captcha, Analytics, E-commerce, Mailing Lists
-- **Integration**: Google Analytics, Map Box, Open Street Map, Square, Stripe, Taxjar, Boxzooka
-- **Security**: Multi-Factor Authentication (TOTP, Recovery Codes), Argon2id Password Hashing, OAuth, Firewall (Integration and Blocked IP Lists), Spam Filter, Geo Filter, Rate Limiting, CSP/HSTS and Session Hardening, Encrypted Secrets at Rest, CodeQL and Snyk Scanning, Signed SBOM with Build-Provenance Attestation
-- **API**: Rest API
-- **Platform**: Micro Widgets, Connection Pool, Cache, Scheduler, Workflow, Expression Engine, Upgrades, Migrations, Record Paging
+- **Content**: sitemap and navigation menus up to three levels deep; web pages with templates, a visual page designer, SEO settings and search; a draft, review and publish workflow with version history; blogs with optional Atom feeds; calendars and an editorial calendar; wikis; folders and files; videos; site alerts; URL redirects
+- **Images**: an Image Library that stores alt text once and uses it wherever the image appears, finds duplicates, tracks where each image is used, and serves resized WebP versions
+- **Forms**: a form builder with spam and privacy options, captcha, confirmation emails and optional image upload fields; submissions are reviewed in the admin console and export to CSV
+- **Design**: design tokens, light and dark mode, a CSS editor, responsive templates, sticky headers and buttons
+- **Security**: multi-factor authentication (TOTP and recovery codes), Argon2id password hashing, OAuth sign-in, an enforced Content Security Policy and security headers, a firewall with blocked-IP lists, a geo filter, rate limiting, a spam filter, bot detection, captcha (Google reCAPTCHA or Cloudflare Turnstile), secrets encrypted at rest, a tamper-evident audit log, and an optional data-only database login
+- **Analytics**: first-party tracking of sessions, hits, geolocation, content, searches and referrals; optional cookieless mode, IP anonymization, and Do Not Track and GPC honoring; charts; Core Web Vitals; xAPI; pixels
+- **Data**: datasets from CSV, TSV, JSON, GeoJSON and RSS sources; collections with profiles, geolocation, categories, relationships, custom fields and search
+- **Collaboration**: user registration, validation and invitations; user groups; collection membership and permissions; chat
+- **E-commerce**: products, SKUs, categories, customers, orders, account management, shipping methods, carriers, tracking numbers, and pricing rules for constraints, discounts and promotions
+- **CRM**: forms, leads and customers, orders
+- **Email**: mailing lists and newsletters
+- **Integrations**: Google Analytics, OpenStreetMap, Square, Stripe, TaxJar, Boxzooka, Instagram, Power BI, and ClamAV for scanning uploaded files
+- **API**: a REST API, described in an OpenAPI specification
+- **Platform**: micro-widgets, a connection pool, a cache, a job scheduler, a workflow engine, an expression engine, feature flags, a health endpoint, and automatic database migrations
+
+## Where to go next
+
+- **Install or upgrade a site:** [Production Installation](installation.md)
+- **Run and configure features:** [Forms](forms.md), [Mailing Lists](mailing-lists.md), [Theming](theming.md), [Feature Flags](feature-flags.md), [IP Blocking](ip-blocking.md)
+- **Connect other systems:** [OAuth](oauth.md), [API](api.md), [Power BI](powerbi-embed.md)
+- **Work on the code:** [Developer's Local Environment](developer-environment.md), [Project Structure](project-structure.md), [DevSecOps Pipeline](pipeline.md)
 
 ## Release Process
 

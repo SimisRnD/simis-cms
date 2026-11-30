@@ -18,15 +18,19 @@ CodeQL scans the first-party code on every push and pull request
 
 ### Dependency and Secret Scanning
 
-Dependencies are kept current with Dependabot and checked for drift
-(`.github/workflows/dependency-drift.yml`), and GitHub secret scanning guards
-against committed credentials. A Snyk dependency scan can also be run locally:
+Dependencies are kept current with Dependabot. The libraries the application ships are
+vendored in `lib/`, and `.github/workflows/dependency-drift.yml` fails a change when a
+vendored jar and the version declared in `pom.xml` disagree, or when a jar's bytes don't
+match the checksums recorded in `lib/PROVENANCE.sha256`. Run the same checks locally:
 
 ```bash
-npm install -g snyk
-snyk auth
-snyk test --all-projects
+python3 tools/check-dependency-drift.py . --strict
+python3 tools/check-vendored-provenance.py .
 ```
+
+Every pull request is scanned for committed credentials with TruffleHog
+(`.github/workflows/secret-scan-pr.yml`), commit by commit, and the scan runs again
+before images are published.
 
 ### Linting Stage
 
@@ -44,7 +48,7 @@ ant -lib lib/war compile-jsp   # JSP syntax gate: fails on a JSP that won't tran
 ### Unit Tests and Coverage
 
 ```bash
-ant test
+ant -lib lib/tests ci-test
 ```
 
 CI additionally enforces a minimum test-coverage floor on security-critical
@@ -54,6 +58,24 @@ classes (`.github/scripts/check-security-coverage.sh`).
 
 ```bash
 ant -lib lib/war package
+```
+
+CI then checks the packaged `.war` itself: that every class it needs at runtime is
+inside it (`.github/workflows/war-completeness.yml`), and that it deploys, starts and
+serves pages against a real database (`.github/workflows/deploy-smoke-test.yml`).
+
+### Template Checks
+
+Page templates are checked on every change, so a regression in security or
+accessibility fails the build instead of reaching a site:
+
+```bash
+python3 tools/check-unescaped-el.py . --strict      # output that isn't HTML-escaped
+python3 tools/check-inline-styles.py . --strict     # inline styles the Content Security Policy forbids
+python3 tools/check-inline-handlers.py . --strict   # inline event handlers
+python3 tools/check-heading-levels.py . --strict    # heading order
+python3 tools/check-help-text-links.py . --strict   # help text linked to its field
+python3 tools/check-icon-link-names.py . --strict   # icon-only controls with no name
 ```
 
 ### Container Images, Image Scanning, and SBOM
