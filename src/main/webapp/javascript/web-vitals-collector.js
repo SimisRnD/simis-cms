@@ -251,7 +251,10 @@
     }
 
     var payload = {
-      url: window.location.pathname + window.location.search,
+      // The path only. The query string can hold a search term, an email address or a
+      // one-time token, and none of that belongs in a performance measurement. The server
+      // drops it too (WebVitalsApiController.storedPath), so this is not the only guard.
+      url: window.location.pathname,
       metrics: metrics,
       viewportWidth: window.innerWidth || null,
       // navigator.connection is Chromium-only; absent elsewhere
