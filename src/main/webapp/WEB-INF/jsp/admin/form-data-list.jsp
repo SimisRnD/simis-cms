@@ -221,14 +221,21 @@
                           <c:out value="${formUpload.type}"/> &bull; <c:out value="${formUpload.size}"/><c:if test="${!empty formUpload.dimensions}"> &bull; <c:out value="${formUpload.dimensions}"/></c:if>
                         </small><br />
                         <c:choose>
+                          <%-- The label and the button share one centered row. Side by side as plain inline
+                               elements they sat at different heights: a button carries a bottom margin
+                               and is middle-aligned, a label has neither. --%>
                           <c:when test="${formUpload.clean}">
-                            <span class="success label">Scanned clean</span>
-                            <a class="button tiny secondary radius" href="${ctx}<c:out value="${formUpload.downloadUrl}"/>"><i class="fa fa-download"></i> Download</a>
+                            <div class="u-d-flex align-middle u-mt-4 u-mb-4">
+                              <span class="success label u-mr-5">Scanned clean</span>
+                              <a class="button tiny secondary radius u-mb-0" href="${ctx}<c:out value="${formUpload.downloadUrl}"/>"><i class="fa fa-download"></i> Download</a>
+                            </div>
                           </c:when>
                           <c:when test="${formUpload.scanNotRequired}">
-                            <span class="secondary label">Not scanned</span>
-                            <a class="button tiny secondary radius" href="${ctx}<c:out value="${formUpload.downloadUrl}"/>"><i class="fa fa-download"></i> Download</a>
-                            <br /><small>Rebuilt from its pixels. A malware scan isn't required for images on this site.</small>
+                            <div class="u-d-flex align-middle u-mt-4 u-mb-4">
+                              <span class="secondary label u-mr-5">Not scanned</span>
+                              <a class="button tiny secondary radius u-mb-0" href="${ctx}<c:out value="${formUpload.downloadUrl}"/>"><i class="fa fa-download"></i> Download</a>
+                            </div>
+                            <small>Rebuilt from its pixels. A malware scan isn't required for images on this site.</small>
                           </c:when>
                           <c:otherwise>
                             <span class="alert label">Not scanned clean</span> <small>This file can't be downloaded.</small>
