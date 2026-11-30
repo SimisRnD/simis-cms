@@ -143,7 +143,7 @@
     <style nonce="${cspNonce}">
       .badge-good {
         background-color: #28a745;
-        color: white;
+        color: black;
       }
       .badge-needsWork {
         background-color: #ffc107;
