@@ -18,6 +18,7 @@ package com.simisinc.platform.presentation.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -52,10 +53,13 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
+import com.simisinc.platform.application.RateLimitCommand;
+import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.infrastructure.database.DB;
 import com.simisinc.platform.infrastructure.database.DataSource;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageRepository;
 
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -156,10 +160,31 @@ class WebVitalsApiControllerTest {
     when(request.getReader()).thenReturn(new BufferedReader(new StringReader(jsonBody)));
     when(request.getSession(false)).thenReturn(null);
     when(request.getHeader("User-Agent")).thenReturn("Mozilla/5.0 (test-agent)");
+    // An address of its own, so no test spends another's rate-limit allowance (or that of the
+    // bucket every address-less request shares, which RateLimitCommandTest deliberately empties)
+    when(request.getRemoteAddr()).thenReturn("203.0.113.9-" + System.nanoTime());
     return request;
   }
 
   private static Recorded runDoPost(HttpServletRequest request) throws Exception {
+    return runDoPost(request, Map.of());
+  }
+
+  /**
+   * @param analyticsSettings the analytics.* site properties in force; one that is absent reads as
+   *     unset, which is the state of a site that has not turned either privacy setting on
+   */
+  private static Recorded runDoPost(HttpServletRequest request, Map<String, String> analyticsSettings)
+      throws Exception {
+    try (MockedStatic<LoadSitePropertyCommand> settings = mockStatic(LoadSitePropertyCommand.class)) {
+      for (Map.Entry<String, String> setting : analyticsSettings.entrySet()) {
+        settings.when(() -> LoadSitePropertyCommand.loadByName(setting.getKey())).thenReturn(setting.getValue());
+      }
+      return post(request);
+    }
+  }
+
+  private static Recorded post(HttpServletRequest request) throws Exception {
     HttpServletResponse response = mock(HttpServletResponse.class);
     StringWriter body = new StringWriter();
     when(response.getWriter()).thenReturn(new PrintWriter(body));
@@ -322,6 +347,155 @@ class WebVitalsApiControllerTest {
     }
 
     assertEquals(0, selectAllRows().size(), "nothing is stored for a refused address");
+  }
+
+  private static final String ONE_GOOD_METRIC = "{"
+      + "\"url\":\"/checkout\","
+      + "\"metrics\":{\"LCP\":{\"value\":2200,\"rating\":\"good\"}}"
+      + "}";
+
+  @Test
+  void aPostFromAnotherSitesPageIsRefused() throws Exception {
+    HttpServletRequest request = requestWithBody(ONE_GOOD_METRIC);
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("cross-site");
+
+    assertEquals(403, runDoPost(request).status);
+    assertEquals(0, selectAllRows().size(), "nothing is stored for a post from another site");
+  }
+
+  @Test
+  void aPostThisSitesOwnPageSendsIsAccepted() throws Exception {
+    HttpServletRequest request = requestWithBody(ONE_GOOD_METRIC);
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      assertEquals(204, runDoPost(request).status);
+    }
+    assertEquals(1, selectAllRows().size());
+  }
+
+  @Test
+  void anAddressThatHasUsedItsAllowanceIsTurnedAway() throws Exception {
+    try (MockedStatic<RateLimitCommand> limiter = mockStatic(RateLimitCommand.class)) {
+      limiter.when(() -> RateLimitCommand.isWebVitalsIpAllowedRightNow(org.mockito.ArgumentMatchers.any()))
+          .thenReturn(false);
+
+      assertEquals(429, runDoPost(requestWithBody(ONE_GOOD_METRIC)).status);
+    }
+    assertEquals(0, selectAllRows().size(), "a post over the limit must not reach the table");
+  }
+
+  @Test
+  void anOversizedBodyIsRefusedWithoutBeingStored() throws Exception {
+    StringBuilder padding = new StringBuilder();
+    while (padding.length() <= WebVitalsApiController.MAX_BODY_CHARS) {
+      padding.append("0123456789");
+    }
+    String jsonBody = "{\"url\":\"/checkout\",\"padding\":\"" + padding + "\","
+        + "\"metrics\":{\"LCP\":{\"value\":2200,\"rating\":\"good\"}}}";
+
+    assertEquals(413, runDoPost(requestWithBody(jsonBody)).status);
+    assertEquals(0, selectAllRows().size());
+  }
+
+  @Test
+  void aBodyThatIsNotJsonIsABadRequestNotAServerError() throws Exception {
+    assertEquals(400, runDoPost(requestWithBody("this is not json")).status);
+    assertEquals(400, runDoPost(requestWithBody("[1, 2, 3]")).status);
+    assertEquals(0, selectAllRows().size());
+  }
+
+  @Test
+  void aValueNoBrowserWouldReportIsSkippedAndTheRestOfThePostIsKept() throws Exception {
+    String jsonBody = "{"
+        + "\"url\":\"/checkout\","
+        + "\"metrics\":{"
+        + "  \"LCP\":{\"value\":99999999999,\"rating\":\"poor\"},"
+        + "  \"CLS\":{\"value\":5000,\"rating\":\"poor\"},"
+        + "  \"TTFB\":{\"value\":310,\"rating\":\"good\"}"
+        + "}}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      assertEquals(204, runDoPost(requestWithBody(jsonBody)).status);
+    }
+
+    List<Map<String, Object>> rows = selectAllRows();
+    assertEquals(1, rows.size(), "only the believable metric is stored: " + rows);
+    assertEquals("TTFB", rows.get(0).get("metric_type"));
+  }
+
+  @Test
+  void aRatingTheCollectorNeverAssignsIsNotStored() throws Exception {
+    String jsonBody = "{"
+        + "\"url\":\"/checkout\","
+        + "\"metrics\":{"
+        + "  \"LCP\":{\"value\":2200,\"rating\":\"<script>alert(1)</script>\"},"
+        + "  \"TTFB\":{\"value\":310,\"rating\":\"needs-improvement\"}"
+        + "}}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      assertEquals(204, runDoPost(requestWithBody(jsonBody)).status);
+    }
+
+    List<Map<String, Object>> rows = selectAllRows();
+    assertEquals(2, rows.size(), "the measurements themselves are kept: " + rows);
+    assertNull(rows.get(0).get("rating"), "LCP's made-up rating is dropped: " + rows);
+    assertEquals("needs-improvement", rows.get(1).get("rating"));
+  }
+
+  @Test
+  void aWindowWidthOrConnectionTypeNoBrowserReportsIsNotStored() throws Exception {
+    String jsonBody = "{"
+        + "\"url\":\"/checkout\","
+        + "\"metrics\":{\"LCP\":{\"value\":2200,\"rating\":\"good\"}},"
+        + "\"viewportWidth\":4000000,"
+        + "\"connectionType\":\"a-very-long-made-up-connection-type\""
+        + "}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      // Before, either value overflowed its column and the whole measurement was lost to an error
+      assertEquals(204, runDoPost(requestWithBody(jsonBody)).status);
+    }
+
+    assertEquals(1, selectAllRows().size(), "the measurement is stored without the two bad fields");
+    try (Connection connection = DB.getConnection();
+        Statement statement = connection.createStatement();
+        ResultSet rs = statement.executeQuery("SELECT viewport_width, connection_type FROM web_vitals")) {
+      rs.next();
+      assertNull(rs.getObject("viewport_width"));
+      assertNull(rs.getString("connection_type"));
+    }
+  }
+
+  @Test
+  void aVisitorWhoAskedNotToBeTrackedIsNotMeasuredWhenTheSiteHonorsThat() throws Exception {
+    HttpServletRequest request = requestWithBody(ONE_GOOD_METRIC);
+    when(request.getHeader("Sec-GPC")).thenReturn("1");
+
+    Recorded result = runDoPost(request, Map.of("analytics.honorDnt", "true"));
+
+    assertEquals(204, result.status, "answered like any other post");
+    assertEquals(0, selectAllRows().size(), "nothing is stored for a visitor who opted out");
+  }
+
+  @Test
+  void whereConsentIsRequiredAMeasurementIsStoredOnlyOnceTheVisitorHasAccepted() throws Exception {
+    Map<String, String> consentRequired = Map.of("analytics.consentRequired", "true");
+
+    assertEquals(204, runDoPost(requestWithBody(ONE_GOOD_METRIC), consentRequired).status);
+    assertEquals(0, selectAllRows().size(), "no consent cookie, nothing stored");
+
+    HttpServletRequest declined = requestWithBody(ONE_GOOD_METRIC);
+    when(declined.getCookies()).thenReturn(new Cookie[] {new Cookie("analytics-consent", "declined")});
+    assertEquals(204, runDoPost(declined, consentRequired).status);
+    assertEquals(0, selectAllRows().size(), "declined, nothing stored");
+
+    HttpServletRequest accepted = requestWithBody(ONE_GOOD_METRIC);
+    when(accepted.getCookies()).thenReturn(new Cookie[] {new Cookie("analytics-consent", "accepted")});
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      assertEquals(204, runDoPost(accepted, consentRequired).status);
+    }
+    assertEquals(1, selectAllRows().size(), "accepted, stored");
   }
 
   private static boolean isDockerAvailable() {
