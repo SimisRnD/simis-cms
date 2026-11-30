@@ -66,6 +66,7 @@ public class CacheManager {
   public static String RATE_LIMIT_LOGIN_ATTEMPT_BY_USERNAME_CACHE = "RateLimitLoginAttemptByUsernameCache";
   public static String RATE_LIMIT_ATTEMPT_BY_IP_CACHE = "RateLimitAttemptByIpCache";
   public static String RATE_LIMIT_ATTEMPT_BY_IP_API_CACHE = "RateLimitAttemptByIpApiCache";
+  public static String RATE_LIMIT_WEB_VITALS_BY_IP_CACHE = "RateLimitWebVitalsByIpCache";
   public static String RATE_LIMIT_BY_APP_CACHE = "RateLimitByAppCache";
   public static String RATE_LIMIT_BY_APP_USER_CACHE = "RateLimitByAppUserCache";
   public static String OBJECT_CACHE = "ObjectCache";
@@ -259,6 +260,16 @@ public class CacheManager {
         .recordStats()
         .build();
     cacheManager.put(RATE_LIMIT_ATTEMPT_BY_IP_API_CACHE, accessAttemptByIpApiCache);
+
+    // Core Web Vitals posts by IP. Every public page view sends one, so this has to be a cache of
+    // its own: counted against RATE_LIMIT_ATTEMPT_BY_IP_CACHE, ordinary browsing would spend the
+    // small allowance that login, forgot-password and form submissions share.
+    Cache<String, Object> webVitalsByIpCache = Caffeine.newBuilder()
+        .maximumSize(1_000_000)
+        .expireAfterAccess(10, TimeUnit.MINUTES)
+        .recordStats()
+        .build();
+    cacheManager.put(RATE_LIMIT_WEB_VITALS_BY_IP_CACHE, webVitalsByIpCache);
 
     // Rate limit by app cache
     Cache<String, Object> rateLimitByAppCache = Caffeine.newBuilder()
