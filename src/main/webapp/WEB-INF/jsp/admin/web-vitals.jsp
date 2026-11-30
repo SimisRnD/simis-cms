@@ -83,13 +83,13 @@
             </td>
             <td>
               <c:if test="${summary.overallScore > 75}">
-                <span class="badge badge-success">${summary.overallScore}</span>
+                <span class="badge badge-good">${summary.overallScore}</span>
               </c:if>
               <c:if test="${summary.overallScore > 50 && summary.overallScore <= 75}">
-                <span class="badge badge-warning">${summary.overallScore}</span>
+                <span class="badge badge-needsWork">${summary.overallScore}</span>
               </c:if>
               <c:if test="${summary.overallScore <= 50}">
-                <span class="badge badge-danger">${summary.overallScore}</span>
+                <span class="badge badge-poor">${summary.overallScore}</span>
               </c:if>
             </td>
             <td><fmt:formatNumber value="${summary.sampleCount}" /></td>

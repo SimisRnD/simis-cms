@@ -401,35 +401,26 @@ public class WebVitalsWidget extends GenericWidget {
       return sampleCount;
     }
 
+    /**
+     * Averages the ratings of the metrics that have data: good counts 100, needs-work 50 and
+     * poor 0. A metric with no data ("unknown") is left out, so a page is not marked down for
+     * something the browser never reported. A page with no rated metric scores 0.
+     */
     public int getOverallScore() {
-      int scoreCount = 0;
+      int ratedCount = 0;
       int totalScore = 0;
-      if (lcpStatus.equals("good")) totalScore += 100;
-      else if (lcpStatus.equals("needsWork")) totalScore += 50;
-      else scoreCount--;
-      scoreCount++;
-
-      if (clsStatus.equals("good")) totalScore += 100;
-      else if (clsStatus.equals("needsWork")) totalScore += 50;
-      else scoreCount--;
-      scoreCount++;
-
-      if (inpStatus.equals("good")) totalScore += 100;
-      else if (inpStatus.equals("needsWork")) totalScore += 50;
-      else scoreCount--;
-      scoreCount++;
-
-      if (fcpStatus.equals("good")) totalScore += 100;
-      else if (fcpStatus.equals("needsWork")) totalScore += 50;
-      else scoreCount--;
-      scoreCount++;
-
-      if (ttfbStatus.equals("good")) totalScore += 100;
-      else if (ttfbStatus.equals("needsWork")) totalScore += 50;
-      else scoreCount--;
-      scoreCount++;
-
-      return scoreCount > 0 ? (int) (totalScore / scoreCount) : 0;
+      for (String status : new String[] {lcpStatus, clsStatus, inpStatus, fcpStatus, ttfbStatus}) {
+        if ("good".equals(status)) {
+          totalScore += 100;
+          ratedCount++;
+        } else if ("needsWork".equals(status)) {
+          totalScore += 50;
+          ratedCount++;
+        } else if ("poor".equals(status)) {
+          ratedCount++;
+        }
+      }
+      return ratedCount > 0 ? totalScore / ratedCount : 0;
     }
   }
 }
