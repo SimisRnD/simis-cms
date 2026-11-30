@@ -176,4 +176,38 @@ class RateLimitCommandTest {
       assertFalse(RateLimitCommand.isUsernameAllowedRightNow(username, true), "3rd attempt should be blocked");
     }
   }
+  // --- isWebVitalsIpAllowedRightNow() has a ceiling of its own, in a cache of its own ---
+
+  @Test
+  void aWebVitalsAddressIsAllowedItsFullAllowanceAndThenTurnedAway() {
+    String ip = "203.0.113.50-" + System.nanoTime();
+    for (int i = 0; i < RateLimitCommand.WEB_VITALS_MAX_POSTS; i++) {
+      assertTrue(RateLimitCommand.isWebVitalsIpAllowedRightNow(ip), "post " + (i + 1) + " is within the allowance");
+    }
+    assertFalse(RateLimitCommand.isWebVitalsIpAllowedRightNow(ip), "the post after the allowance is turned away");
+  }
+
+  @Test
+  void webVitalsPostsDoNotSpendTheAllowanceLoginAndFormsShare() {
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = org.mockito.Mockito.mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName(org.mockito.ArgumentMatchers.anyString())).thenReturn("");
+
+      String ip = "203.0.113.51-" + System.nanoTime();
+      for (int i = 0; i <= RateLimitCommand.WEB_VITALS_MAX_POSTS; i++) {
+        RateLimitCommand.isWebVitalsIpAllowedRightNow(ip);
+      }
+      assertFalse(RateLimitCommand.isWebVitalsIpAllowedRightNow(ip), "the web vitals allowance is spent");
+      assertTrue(RateLimitCommand.isIpAllowedRightNow(ip, true),
+          "browsing must never lock the same visitor out of logging in or sending a form");
+    }
+  }
+
+  @Test
+  void aMissingAddressStillHasACeiling() {
+    // No address is not a way around the limit: every such post shares one bucket
+    for (int i = 0; i < RateLimitCommand.WEB_VITALS_MAX_POSTS; i++) {
+      RateLimitCommand.isWebVitalsIpAllowedRightNow(null);
+    }
+    assertFalse(RateLimitCommand.isWebVitalsIpAllowedRightNow("  "));
+  }
 }
