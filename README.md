@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img alt="A SimIS CMS storefront and the built-in analytics console it ships with" src="docs/assets/simis-cms-platform.png" width="820">
+  <img alt="A website home page built with SimIS CMS, and the built-in Analytics page showing daily sessions and bot traffic" src="docs/assets/simis-cms-platform.png" width="820">
 </p>
 
 ---
