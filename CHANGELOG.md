@@ -9,7 +9,7 @@ apply automatically on startup — always take a database backup before upgradin
 
 ## [20261130.10000] - 2026-11-30
 
-First release since `v20260807.10002` (2026-08-07), covering 790 merged pull
+First release since `v20260807.10002` (2026-08-07), covering 791 merged pull
 requests. The Content Security Policy is now fully enforced, with no inline
 styles or handlers in the templates. Public and admin pages meet WCAG AA
 contrast in light and dark mode, with correct heading levels, named controls,
