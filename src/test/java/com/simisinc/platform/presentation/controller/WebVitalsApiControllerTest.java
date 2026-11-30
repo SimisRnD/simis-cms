@@ -262,6 +262,68 @@ class WebVitalsApiControllerTest {
         "a null INP value must never be stored as a fabricated -1 or 0");
   }
 
+  @Test
+  void onlyThePathIsStoredWhenTheAddressCarriesAQueryString() throws Exception {
+    // What the collector sent before it was changed, and what anything else may still send: the
+    // server is the guard, so the query string must not reach the table whatever the client does.
+    String jsonBody = "{"
+        + "\"url\":\"/search?query=a+private+question&email=someone%40example.com#results\","
+        + "\"metrics\":{\"LCP\":{\"value\":2200,\"rating\":\"good\"}}"
+        + "}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      pages.when(() -> WebPageRepository.findByLink("/search")).thenReturn(null);
+
+      Recorded result = runDoPost(requestWithBody(jsonBody));
+
+      assertEquals(204, result.status);
+      pages.verify(() -> WebPageRepository.findByLink("/search"));
+    }
+
+    List<Map<String, Object>> rows = selectAllRows();
+    assertEquals(1, rows.size(), "the measurement itself is still stored: " + rows);
+    assertEquals("/search", rows.get(0).get("url"), "the stored address is the path alone");
+  }
+
+  @Test
+  void anAccountLinkIsStoredWithoutItsToken() throws Exception {
+    // Account setup and password-reset links are /validate-account/<token>: the path is the secret
+    String jsonBody = "{"
+        + "\"url\":\"/validate-account/0a1b2c3d4e5f6a7b8c9d\","
+        + "\"metrics\":{\"TTFB\":{\"value\":310,\"rating\":\"good\"}}"
+        + "}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      pages.when(() -> WebPageRepository.findByLink("/validate-account")).thenReturn(null);
+
+      Recorded result = runDoPost(requestWithBody(jsonBody));
+
+      assertEquals(204, result.status);
+    }
+
+    List<Map<String, Object>> rows = selectAllRows();
+    assertEquals(1, rows.size(), "the measurement is kept, filed under the route: " + rows);
+    assertEquals("/validate-account", rows.get(0).get("url"));
+    assertFalse(rows.toString().contains("0a1b2c3d4e5f6a7b8c9d"), "no part of the token is stored: " + rows);
+  }
+
+  @Test
+  void anAddressThatIsNotAPathOnThisSiteIsRefusedAndNothingIsStored() throws Exception {
+    String jsonBody = "{"
+        + "\"url\":\"https://elsewhere.example/page?x=1\","
+        + "\"metrics\":{\"LCP\":{\"value\":2200,\"rating\":\"good\"}}"
+        + "}";
+
+    try (MockedStatic<WebPageRepository> pages = mockStatic(WebPageRepository.class)) {
+      Recorded result = runDoPost(requestWithBody(jsonBody));
+
+      assertEquals(400, result.status);
+      pages.verifyNoInteractions();
+    }
+
+    assertEquals(0, selectAllRows().size(), "nothing is stored for a refused address");
+  }
+
   private static boolean isDockerAvailable() {
     try {
       return DockerClientFactory.instance().isDockerAvailable();
