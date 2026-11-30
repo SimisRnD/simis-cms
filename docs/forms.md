@@ -1,7 +1,7 @@
 # Forms
 
 **Audience:** Site administrators, content managers, DevOps
-**Goal:** Explain what the Forms feature does, how to configure a form correctly, and what to check before/after going live on Azure.
+**Goal:** Explain what the Forms feature does, how to configure a form correctly, and what to check before and after going live.
 
 ## Overview
 
@@ -91,13 +91,15 @@ Form uploads are kept apart from the file library: the `form_uploads` table and 
 
 Configure per-form via the "Use Captcha?" toggle (hard on/off, no partial/soft mode) at `/admin/forms-editor`. The active provider is a **site-wide** setting (`captcha.service` site property), not per-form:
 
-- `turnstile` — Cloudflare Turnstile
-- `google` (default) — reCAPTCHA v2 checkbox
-- Anything else / misconfigured — falls back to a locally-rendered image captcha, or a session-stored text challenge
+- `turnstile` — Cloudflare Turnstile. Needs `captcha.turnstile.sitekey` and `captcha.turnstile.secretkey`.
+- `google` (default) — Google reCAPTCHA. Needs `captcha.google.sitekey`, plus one of two ways to verify a response:
+  - **reCAPTCHA Enterprise**, used when `captcha.google.projectid` and `captcha.google.apikey` are both set. The response carries a score; if `captcha.google.scorethreshold` is set, a score below it is rejected.
+  - **The legacy verification endpoint**, used otherwise, with `captcha.google.secretkey`.
+- Blank, unrecognized, or missing keys — the built-in drawn-image captcha, which compares what the visitor types with a value held in their session.
 
-**Fail-open behavior**: if `captcha.service = "google"` (or `turnstile`) but the corresponding site/secret key is blank, captcha validation **silently passes everything** rather than blocking submissions or erroring loudly. If a form's captcha suddenly stops working after a config change, check the relevant site/secret key is actually populated before assuming something else broke.
+**A provider that can't run never leaves a form unprotected.** If `captcha.service` names a provider whose keys are blank, or holds a value that isn't recognized (`Google`, `recaptcha`, a trailing space), the form shows the built-in image captcha instead and the application log carries a warning saying why. If a form that used reCAPTCHA or Turnstile suddenly shows a drawn image, check `captcha.service` and that provider's keys. A verification call that can't reach the provider rejects the submission; it is never treated as a pass.
 
-Site properties: `captcha.service`, `captcha.google.sitekey`/`captcha.google.secretkey`, `captcha.turnstile.sitekey`/`captcha.turnstile.secretkey` — the two secret keys are encrypted at rest.
+Site properties: `captcha.service`; `captcha.google.sitekey`, `captcha.google.secretkey`, `captcha.google.projectid`, `captcha.google.apikey`, `captcha.google.scorethreshold`; `captcha.turnstile.sitekey`, `captcha.turnstile.secretkey`. The secret keys are encrypted at rest.
 
 ## Spam Handling
 
@@ -123,13 +125,13 @@ A `form-submitted` workflow (see `WEB-INF/workflows/cms-workflows.yml`) sends a 
 - If the form has `emailTo` set, that address gets the notification.
 - If `emailTo` is blank, **every user with the `community-manager` role** gets it instead.
 
-The notification includes the submitter's IP, GeoIP-derived location string, and every field's label/value (an attached file is listed by name, type and size, with a link to review it, never attached) — sent through the same SMTP mechanism as the rest of the app's transactional email (see the [Mailing Lists doc](mailing-lists.md#azure-deployment-guidance) for the Azure port-25/587 guidance, which applies identically here).
+The notification includes the submitter's IP, GeoIP-derived location string, and every field's label/value (an attached file is listed by name, type and size, with a link to review it, never attached) — sent through the same SMTP mechanism as the rest of the app's transactional email (see [Mailing Lists](mailing-lists.md#sending-and-deployment-notes) for the port 25 and 587 guidance, which applies here too).
 
 ## Rate Limiting
 
 Anonymous submissions are rate-limited by IP: 10 attempts / 30-minute window by default, configurable via `security.rateLimit.ipMaxAttempts`/`security.rateLimit.ipWindowMinutes` at `/admin/security-properties` (bounded 1–1000 attempts, 1–1440 minutes). Logged-in users are **not** rate-limited on form submission.
 
-**Important Azure/scaling caveat**: this rate limit is an in-process, per-JVM-instance cache (Caffeine, resets on restart). If the app runs as multiple Azure App Service instances or scaled-out replicas, **each instance tracks its own independent counter** — the effective limit multiplies by instance count, since there's no shared/distributed rate-limit store. If you scale out and abusive submission volume doesn't seem to be getting throttled as expected, this is why.
+**Scaling caveat**: this rate limit is an in-process, per-JVM-instance cache (Caffeine, resets on restart). If the app runs as more than one instance, **each instance tracks its own independent counter** — the effective limit multiplies by instance count, since there's no shared/distributed rate-limit store. If you scale out and abusive submission volume doesn't seem to be getting throttled as expected, this is why.
 
 The bucket is also **shared site-wide by IP**, not scoped per form — a visitor's budget is spent across every rate-limited endpoint keyed by the same IP, not reset per form.
 
@@ -151,12 +153,13 @@ Files visitors attached to a submission are deleted with it, in the same run (se
 
 Neither retention property has an admin editor yet; changing one means updating its `site_properties` row directly.
 
-## Azure Deployment Guidance
+## Deployment notes
 
-- **Notification email** goes through the same raw-SMTP path as mailing list transactional email — port 25 is blocked on Azure, use port 587 authenticated submission. See the [Mailing Lists doc](mailing-lists.md#azure-deployment-guidance) for the full detail; it's identical here.
-- **Captcha egress**: if running behind VNet integration with restricted egress, allow-list the captcha provider's verification endpoint (`www.google.com`/`recaptcha.net` for reCAPTCHA, `challenges.cloudflare.com` for Turnstile) — a blocked verification call fails open on this codebase's Google/Turnstile branches (see above), so a network-level block here doesn't loudly break the form, it silently disables the captcha check.
-- **WAF false positives**: if Azure Front Door or Application Gateway WAF sits in front of the site, free-text fields (especially `textarea`) commonly trip generic SQLi/XSS managed rules (e.g. rule 942100) on ordinary user text. A WAF-blocked submission never reaches the app at all — it won't show up in the "Rejected Submissions" chart above, since that only records rejections the app itself decided on. If submissions seem to silently vanish for some visitors with nothing in the failure log, check the WAF logs before assuming it's an application bug. Fix with targeted per-field rule exclusions, not by disabling the rule site-wide.
-- **Rate-limiting at the edge**: since the app's own rate limit is in-process and resets on restart/multiplies across instances (see above), consider Front Door's WAF rate-limiting as a complementary layer for anything facing real abuse, rather than relying on the app-level limit alone at scale.
+- **Notification email** goes through the same SMTP path as mailing list transactional email. Many hosts block outbound port 25, so use port 587 with authenticated submission. See [Mailing Lists](mailing-lists.md#sending-and-deployment-notes) for the detail; it's identical here.
+- **Captcha egress**: if outbound traffic from the app is restricted, allow the captcha provider's verification endpoint (`www.google.com`/`recaptcha.net` and `recaptchaenterprise.googleapis.com` for reCAPTCHA, `challenges.cloudflare.com` for Turnstile). A blocked verification call rejects the submission, which is safe but looks like "the form is broken" if nobody remembers the egress rule.
+- **Firewall false positives**: if a web application firewall sits in front of the site, free-text fields (especially `textarea`) commonly trip generic SQL injection and XSS managed rules (for example OWASP rule 942100) on ordinary user text. A submission the firewall blocks never reaches the app at all — it won't show up in the "Rejected Submissions" chart above, since that only records rejections the app itself decided on. If submissions seem to silently vanish for some visitors with nothing in the failure log, check the firewall's logs before assuming it's an application bug. Fix with targeted per-field rule exclusions, not by disabling the rule site-wide.
+- **File fields and firewalls**: a form with a `file` field is sent as `multipart/form-data` whether or not the visitor attaches anything, and a firewall may treat that request differently from an ordinary form post. Before adding a file field to a public form, submit the form through the firewall both with and without an attachment.
+- **Rate limiting at the edge**: since the app's own rate limit is in-process, resets on restart and multiplies across instances (see above), consider rate limiting at the proxy or firewall as a complementary layer for anything facing real abuse, rather than relying on the app-level limit alone at scale.
 
 ---
 
@@ -165,4 +168,4 @@ Neither retention property has an admin editor yet; changing one means updating 
 - `FormCommand.java` — spam heuristics
 - `SaveFormFieldCommand.java` — field-type allow-list
 - `FormSubmissionFailureRepository.java` — rejection tracking + retention
-- [Mailing Lists doc](mailing-lists.md) — shared SMTP/Azure email guidance
+- [Mailing Lists](mailing-lists.md) — shared SMTP guidance
