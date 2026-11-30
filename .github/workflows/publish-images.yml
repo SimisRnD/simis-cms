@@ -35,7 +35,14 @@ env:
   # ACR_REGISTRY is the full login-server hostname (e.g. myregistry.azurecr.io).
   # Set via a repository variable so the same workflow runs in forks without
   # touching ACR. When the variable is absent the ACR steps are skipped.
-  ACR_REGISTRY: ${{ vars.ACR_LOGIN_SERVER }}
+  #
+  # It is also left empty on a release run, so those steps are skipped there too.
+  # A release is published from a commit that is already on main, and the push run
+  # for that commit has already mirrored its images to ACR, so a release run has
+  # nothing to add. It could not sign in anyway: it runs on the tag, and the
+  # federated credential described at the sign-in step matches only the main
+  # branch. The first release after ACR was connected failed there (AADSTS700213).
+  ACR_REGISTRY: ${{ github.event_name != 'release' && vars.ACR_LOGIN_SERVER || '' }}
 
 jobs:
   publish:
@@ -187,20 +194,16 @@ jobs:
       - name: Sign in to the registry
         run: echo '${{ secrets.GITHUB_TOKEN }}' | docker login "$REGISTRY" -u '${{ github.actor }}' --password-stdin
 
-      # Resolve the version tag used for ACR pushes: the release tag name on a
-      # release event (e.g. v1.2.3), the commit SHA for every other trigger.
-      # Stored in VERSION_TAG so both image push steps can reference it.
+      # The tag used for ACR pushes and for the deploy: the commit SHA. The ACR steps
+      # never run on a release (see ACR_REGISTRY above), so there is no release-name
+      # tag there; a release maps to its image through the commit its tag points at.
+      # Stored in VERSION_TAG so both image push steps and the deploy can reference it.
       - name: Resolve image version tag
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
-            echo "VERSION_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-          else
-            echo "VERSION_TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
-          fi
+        run: echo "VERSION_TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
 
       # Workload-identity federation: no client secret is stored anywhere.
       # The three identifiers are non-sensitive and live as repository variables.
-      # Skip when ACR_REGISTRY is not set (forks, local branches).
+      # Skipped when ACR_REGISTRY is empty (forks, local branches, release runs).
       #
       # The federated credential in Entra ID must match the subject GitHub actually
       # presents. Two things about that, both learned the hard way on 2026-08-13:
@@ -285,10 +288,10 @@ jobs:
           docker push "$IMAGE_PREFIX/simis-cms:latest"
           docker push "$IMAGE_PREFIX/simis-cms:$GITHUB_SHA"
 
-      # Mirror to ACR with a version tag (release tag or commit SHA) plus
-      # :latest. App Service follows :latest via its managed identity pull;
-      # the version tag lets a rollback pin to a known-good image without
-      # rebuilding. Skipped when ACR_REGISTRY is not set.
+      # Mirror to ACR under the commit SHA plus :latest. App Service follows
+      # :latest via its managed identity pull; the SHA tag lets a rollback pin
+      # to a known-good image without rebuilding. Skipped when ACR_REGISTRY is
+      # empty.
       - name: Push the application image to ACR
         if: env.ACR_REGISTRY != ''
         run: |
@@ -488,7 +491,7 @@ jobs:
       - name: Publish the database image latest tag
         run: docker push "$IMAGE_PREFIX/simis-cms-db:latest"
 
-      # Same version-tag + :latest pattern as the application image above.
+      # Same commit-SHA + :latest pattern as the application image above.
       - name: Push the database image to ACR
         if: env.ACR_REGISTRY != ''
         run: |
