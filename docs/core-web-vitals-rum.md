@@ -42,13 +42,13 @@ The script is only included in a page when all of these are true:
 - The analytics setting **Honor Do-Not-Track / Global Privacy Control?** is off, or the visitor's browser sends neither signal.
 - The analytics setting **Require visitor consent before loading analytics?** is off, or the visitor has accepted analytics in the consent banner.
 
-The script checks the consent cookie again in the browser, and sends nothing if the visitor has declined.
+The script checks the consent cookie again in the browser, and sends nothing if the visitor has declined. The server applies the same conditions to every measurement it receives, so a visitor's choice holds even if a page with the script reaches them.
 
 ## What is stored
 
 Each measurement stores:
 
-- the page's address as the browser reports it, including any query string
+- the page's path. The query string is never stored, and an account setup or password-reset link is stored as `/validate-account`, without its token.
 - the metric, its value and its rating
 - the visitor's session ID, when there is one
 - the web page it matches, when the address matches one
@@ -57,6 +57,21 @@ Each measurement stores:
 - the connection type, on browsers that report one
 
 No IP address, account or location is stored with a measurement.
+
+## Limits on what is accepted
+
+`/rum/vitals` is anonymous, because every public page posts to it, so it checks each post before storing anything:
+
+| Check | What happens otherwise |
+| --- | --- |
+| At most 120 posts per 10 minutes from one address | `429`, nothing stored |
+| A body of at most 4 KB | `413`, nothing stored |
+| Not sent by another site's page | `403`, nothing stored |
+| A JSON object with a path on this site and a set of metrics | `400`, nothing stored |
+| Each value is one a browser could report | That metric is skipped; the rest of the post is stored |
+| A rating, window width or connection type a browser reports | That field is left empty |
+
+If the site runs behind a reverse proxy, set `CMS_TRUSTED_PROXIES` (see [Production Installation](installation.md)). Without it every visitor appears to come from the proxy's address and shares one allowance, so most measurements are turned away.
 
 ## Retention
 
@@ -73,7 +88,7 @@ The nightly percentiles are calculated at 23:00, server time.
 
 1. **Wait a night.** The dashboard reads results the nightly job produces.
 2. **Check the script loads.** View the source of a public page while signed out and look for `web-vitals-collector.js`. If it is missing, one of the conditions under "When measurements are collected" is not met for you. Your own browser may be sending Do Not Track.
-3. **Check the request.** In the browser's developer tools, on the Network tab, filter for `/rum/vitals`. A working request answers `204`.
+3. **Check the request.** In the browser's developer tools, on the Network tab, filter for `/rum/vitals`. A working request answers `204`. A `429` means the address has used its allowance; see "Limits on what is accepted".
 4. **Check the table.** `SELECT COUNT(*) FROM web_vitals WHERE created_at > NOW() - INTERVAL '1 hour';`
 
 ### Every page is rated poor
