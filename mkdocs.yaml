@@ -11,14 +11,25 @@ plugins:
 markdown_extensions:
   - attr_list
 
-# For sidebar navigation on https://backstage.io/, see `microsite/sidebars.json`
 nav:
   - Introduction: 'index.md'
-  - Installation: 'installation.md'
-  - Dev Environment: 'developer-environment.md'
-  - Project Structure: 'project-structure.md'
-  - DevSecOps Pipeline: 'pipeline.md'
-  - Customization: 'customization.md'
+  - Install and Upgrade:
+      - Installation: 'installation.md'
+  - Use and Administer:
+      - Forms: 'forms.md'
+      - Mailing Lists: 'mailing-lists.md'
+      - Theming: 'theming.md'
+      - Customization: 'customization.md'
+      - Feature Flags: 'feature-flags.md'
+      - IP Blocking: 'ip-blocking.md'
+      - Item Search Facets: 'item-search-facets.md'
+      - Core Web Vitals: 'core-web-vitals-rum.md'
   - Integrations:
       - OAuth: 'oauth.md'
-  - Decisions: 'decisions.md'
+      - API: 'api.md'
+      - Power BI: 'powerbi-embed.md'
+  - Develop:
+      - Dev Environment: 'developer-environment.md'
+      - Project Structure: 'project-structure.md'
+      - DevSecOps Pipeline: 'pipeline.md'
+      - Decisions: 'decisions.md'
