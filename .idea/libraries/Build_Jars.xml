@@ -18,7 +18,6 @@
       <root url="file://$PROJECT_DIR$/lib/build/libphonenumber" />
       <root url="file://$PROJECT_DIR$/lib/build/postgresql" />
       <root url="file://$PROJECT_DIR$/lib/build/pushy" />
-      <root url="file://$PROJECT_DIR$/lib/build/restfb" />
       <root url="file://$PROJECT_DIR$/lib/build/rome-rss" />
       <root url="file://$PROJECT_DIR$/lib/build/slf4j" />
       <root url="file://$PROJECT_DIR$/lib/build/square" />
@@ -55,7 +54,6 @@
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/libphonenumber" recursive="false" />
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/postgresql" recursive="false" />
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/pushy" recursive="false" />
-    <jarDirectory url="file://$PROJECT_DIR$/lib/build/restfb" recursive="false" />
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/rome-rss" recursive="false" />
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/slf4j" recursive="false" />
     <jarDirectory url="file://$PROJECT_DIR$/lib/build/square" recursive="false" />
