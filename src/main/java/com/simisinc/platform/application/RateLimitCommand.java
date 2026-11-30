@@ -43,6 +43,8 @@ public class RateLimitCommand {
   static final int DEFAULT_IP_WINDOW_MINUTES = 30;
   static final int DEFAULT_USERNAME_MAX_ATTEMPTS = 5;
   static final int DEFAULT_USERNAME_WINDOW_MINUTES = 30;
+  static final int WEB_VITALS_MAX_POSTS = 120;
+  static final int WEB_VITALS_WINDOW_MINUTES = 10;
 
   /**
    * Parses a rate-limit site property to a bounded positive integer -- the value comes from an
@@ -144,6 +146,34 @@ public class RateLimitCommand {
           cache.put(ipAddress, bucket);
         }
         return true;
+      }
+    }
+    return bucket.tryConsume(1);
+  }
+
+  /**
+   * Rate limiting for the Core Web Vitals endpoint, by IP address.
+   *
+   * <p>The endpoint is anonymous and each post writes up to five rows, so without a ceiling one
+   * client can fill the table. The ceiling is well above what browsing produces, one post a page
+   * view, and it is fixed: a measurement that is turned away costs nothing but a sample.
+   *
+   * <p>It uses a cache of its own. Page views must not spend the allowance that
+   * {@link #isIpAllowedRightNow(String, boolean)} shares between login and form submissions.
+   *
+   * @param ipAddress the client's address
+   * @return false once the address has used its allowance for the current window
+   */
+  public static boolean isWebVitalsIpAllowedRightNow(String ipAddress) {
+    String key = StringUtils.defaultIfBlank(ipAddress, "unknown");
+    Cache cache = CacheManager.getCache(CacheManager.RATE_LIMIT_WEB_VITALS_BY_IP_CACHE);
+    Bucket bucket;
+    synchronized (RateLimitCommand.class) {
+      bucket = (Bucket) cache.getIfPresent(key);
+      if (bucket == null) {
+        Bandwidth limit = Bandwidth.simple(WEB_VITALS_MAX_POSTS, Duration.ofMinutes(WEB_VITALS_WINDOW_MINUTES));
+        bucket = Bucket.builder().addLimit(limit).build();
+        cache.put(key, bucket);
       }
     }
     return bucket.tryConsume(1);

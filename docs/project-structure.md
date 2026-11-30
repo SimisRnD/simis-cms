@@ -24,6 +24,7 @@ The key concepts are:
 
 ```text
 ├── build.xml (the Ant scripts for build, test, package)
+├── docker-compose.yaml (runs the application and its database locally)
 ├── package.json (the Javascript dependencies)
 ├── pom.xml (the Java dependencies)
 ├── config (templates for externally managing lists)
@@ -32,6 +33,7 @@ The key concepts are:
 ├── docker (example container images)
 │   ├── app
 │   └── db
+├── docs (this documentation)
 ├── lib
 │   ├── build (snapshots of run-time open source libraries)
 │   │   └── <libraries>
@@ -41,6 +43,8 @@ The key concepts are:
 │   ├── style (snapshots of open source libraries for linting)
 │   ├── tests (snapshots of open source libraries for unit testing)
 │   └── war (snapshots of open source libraries for building the war)
+├── ssrf-pin-resolver (a small module that pins DNS lookups for outbound requests)
+├── tools (checks that run in CI, and helper scripts)
 └── src
     ├── main
     │   ├── java
@@ -49,6 +53,7 @@ The key concepts are:
     │   │           └── platform
     │   │               ├── application
     │   │               │   ├── admin
+    │   │               │   ├── audit
     │   │               │   ├── calendar
     │   │               │   ├── cms
     │   │               │   ├── dashboards
@@ -59,6 +64,7 @@ The key concepts are:
     │   │               │   ├── filesystem
     │   │               │   ├── gis
     │   │               │   ├── http
+    │   │               │   ├── integrations
     │   │               │   ├── items
     │   │               │   ├── json
     │   │               │   ├── login
@@ -69,6 +75,8 @@ The key concepts are:
     │   │               │   ├── register
     │   │               │   ├── socialmedia
     │   │               │   ├── userProfile
+    │   │               │   ├── weather
+    │   │               │   ├── webhooks
     │   │               │   ├── workflow
     │   │               │   └── xapi
     │   │               ├── domain
@@ -79,6 +87,7 @@ The key concepts are:
     │   │               │   ├── database
     │   │               │   ├── distributedlock
     │   │               │   ├── instance
+    │   │               │   ├── malware
     │   │               │   ├── persistence
     │   │               │   ├── scheduler
     │   │               │   └── workflow
@@ -97,7 +106,8 @@ The key concepts are:
     │       ├── WEB-INF (run-time files used by the web application)
     │       │   ├── email-templates
     │       │   │   ├── cms
-    │       │   │   └── ecommerce
+    │       │   │   ├── ecommerce
+    │       │   │   └── mailinglists
     │       │   ├── geo-ip
     │       │   ├── json-services (registered endpoints for dynamic Javascript)
     │       │   ├── jsp (all the dynamic views for the web application)
@@ -115,7 +125,8 @@ The key concepts are:
     │       │   │   ├── portal
     │       │   │   ├── register
     │       │   │   ├── todoList
-    │       │   │   └── userProfile
+    │       │   │   ├── userProfile
+    │       │   │   └── visual-editor
     │       │   ├── permissions
     │       │   ├── rest-services (the registered endpoints)
     │       │   ├── tlds
@@ -128,8 +139,7 @@ The key concepts are:
     │       │   │   └── page
     │       │   │       ├── cms
     │       │   │       ├── e-commerce
-    │       │   │       ├── portal
-    │       │   │       └── remote
+    │       │   │       └── portal
     │       │   ├── widgets (the registered widget entry declarations)
     │       │   └── workflows (the registered application workflows)
     │       ├── css
@@ -145,21 +155,26 @@ The key concepts are:
         │       └── simisinc
         │           └── platform
         │               ├── application
-        │               │   ├── admin
-        │               │   ├── calendar
-        │               │   ├── cms
-        │               │   ├── datasets
-        │               │   ├── ecommerce
-        │               │   └── email
+        │               │   └── <one folder per application module tested>
         │               ├── domain
         │               │   ├── events
         │               │   └── model
         │               ├── infrastructure
+        │               │   ├── cache
+        │               │   ├── database
+        │               │   ├── distributedlock
+        │               │   ├── malware
         │               │   ├── persistence
+        │               │   ├── scheduler
         │               │   └── workflow
-        │               └── presentation
+        │               ├── presentation
+        │               │   ├── controller
+        │               │   ├── theme
+        │               │   └── widgets
+        │               ├── provided
+        │               └── rest
         │                   ├── controller
-        │                   └── widgets
+        │                   └── services
         └── resources (related resources for unit testing)
 ```
 
