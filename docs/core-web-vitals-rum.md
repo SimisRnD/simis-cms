@@ -1,398 +1,94 @@
-# Core Web Vitals RUM (Real User Monitoring)
+---
+id: core-web-vitals
+title: Core Web Vitals
+# prettier-ignore
+description: How SimIS CMS measures page speed from real visits, where to see the results, and what is stored.
+---
 
-**Audience:** Performance engineers, DevOps, content managers  
-**Goal:** Collect real user experience metrics and detect regressions
+SimIS CMS measures how quickly pages load and respond for real visitors, and shows the results in the admin console. The measurements are taken in the visitor's browser and stored in the site's own database. Nothing is sent to a third party.
 
-## Overview
+## What is measured
 
-RUM enables performance monitoring from actual visitor sessions, not just synthetic Lighthouse tests:
+| Metric | What it measures | Good | Needs improvement | Poor |
+| --- | --- | --- | --- | --- |
+| **LCP**, Largest Contentful Paint | Time until the largest element on the page is drawn | Up to 2.5 s | Up to 4 s | Over 4 s |
+| **CLS**, Cumulative Layout Shift | How much the layout moves while the page loads | Up to 0.1 | Up to 0.25 | Over 0.25 |
+| **INP**, Interaction to Next Paint | Delay between a click or key press and the page responding | Up to 200 ms | Up to 500 ms | Over 500 ms |
+| **FCP**, First Contentful Paint | Time until the first content appears | Up to 1.8 s | Up to 3 s | Over 3 s |
+| **TTFB**, Time to First Byte | Time until the server starts to answer | Up to 600 ms | Up to 1.8 s | Over 1.8 s |
 
-```
-Visitor loads page
-  → web-vitals.js measures Core Web Vitals
-    → LCP, CLS, INP, FCP, TTFB
-    → POST to /rum/vitals
-      → Server stores in web_vitals table
-        → Admin dashboard queries for p75 values
-          → Color-coded: Good (green), Needs Improvement (orange), Poor (red)
-```
+## How it works
 
-## What's Collected
+1. Public pages load a small script, `web-vitals-collector.js`. It uses the browser's `PerformanceObserver` API and has no external dependencies.
+2. Once the page has loaded and the browser is idle, the script posts the metrics that have settled to `/rum/vitals`. It uses `navigator.sendBeacon()`, so the request survives the visitor leaving the page.
+3. The server stores one row per metric in the `web_vitals` table.
+4. A nightly job works out the 50th, 75th and 95th percentile for each page and metric and stores them in `web_vitals_aggregates`.
+5. The dashboard reads those nightly results.
 
-| Metric | Name | Threshold Good | Measure | Why Matters |
-|--------|------|---|---------|-----------|
-| **LCP** | Largest Contentful Paint | < 2.5s | Time to render largest visual element | Perceived page load speed |
-| **CLS** | Cumulative Layout Shift | < 0.1 | Layout instability during load | Accidental clicks, jarring UX |
-| **INP** | Interaction to Next Paint | < 200ms | Input latency (click to visual feedback) | Responsiveness, sluggishness |
-| **FCP** | First Contentful Paint | < 1.8s | Time to first visible content | Perceived responsiveness |
-| **TTFB** | Time to First Byte | < 600ms | Backend response time | Server performance |
+## Where to see the results
 
-**Rating scale (from web-vitals library):**
-- 🟢 **Good** — within threshold
-- 🟡 **Needs Improvement** — between good and poor
-- 🔴 **Poor** — exceeds threshold
+Open **Admin**, then **Web Vitals** (`/admin/web-vitals`). The page shows:
 
-## Architecture
+- **A summary of the last 7 days** for each page, at the 75th percentile, sorted with the slowest LCP first and colored by the ratings above.
+- **A trend chart** for one page and one metric over 7, 30 or 90 days.
 
-### Client Side (Browser)
+The dashboard reads the nightly results, so a new site shows nothing until the first night has passed.
 
-**Script:** `web-vitals-collector.js` (`src/main/webapp/javascript/`) — a small,
-self-contained collector built on the standard `PerformanceObserver` API. No external
-library dependency; not the npm `web-vitals` package.
+## When measurements are collected
 
-```html
-<!-- Not yet added to any page/layout template -- see Phase 2 checklist below -->
-<script src="/javascript/web-vitals-collector.js"></script>
-```
+The script is only included in a page when all of these are true:
 
-It computes LCP/CLS/INP/FCP/TTFB itself, rates each against the same thresholds used by
-`WebVitalsWidget`, and POSTs only the metrics that actually finalized before the page was
-left, via `navigator.sendBeacon()` (falling back to `fetch` with `keepalive`).
+- The page is not part of the admin console.
+- The analytics setting **Honor Do-Not-Track / Global Privacy Control?** is off, or the visitor's browser sends neither signal.
+- The analytics setting **Require visitor consent before loading analytics?** is off, or the visitor has accepted analytics in the consent banner.
 
-**Respect consent gate:**
-```javascript
-// Check if analytics consent is active (from existing consent gate #366)
-if (shouldTrackAnalytics()) {
-  // Only run web-vitals collection if consent granted
-  initWebVitals();
-}
-```
+The script checks the consent cookie again in the browser, and sends nothing if the visitor has declined.
 
-### Server Side (Application)
+## What is stored
 
-**API Endpoint:** `POST /rum/vitals`
+Each measurement stores:
 
-Deliberately *not* under `/api/*`: `RestRequestFilter` is mapped to that whole prefix
-and gates every request behind `site.api` being enabled plus an `X-API-Key` -- neither
-of which makes sense for an anonymous RUM beacon fired from every page load. The
-original endpoint lived at `/api/metrics/vitals` and was consequently unreachable
-(always a 403) regardless of anything else being correct; caught by loading a real page
-in a browser against a live container, not by the build or test suite.
+- the page's address as the browser reports it, including any query string
+- the metric, its value and its rating
+- the visitor's session ID, when there is one
+- the web page it matches, when the address matches one
+- a SHA-256 hash of the browser's User-Agent header; the header itself is not stored
+- the width of the browser window
+- the connection type, on browsers that report one
 
-```
-Request:
-  {
-    "url": "/news/article",
-    "metrics": {
-      "LCP": {"value": 2500, "rating": "good"},
-      "CLS": {"value": 0.1, "rating": "good"},
-      "INP": {"value": 150, "rating": "good"},
-      "FCP": {"value": 1200, "rating": "good"},
-      "TTFB": {"value": 400, "rating": "good"}
-    }
-  }
+No IP address, account or location is stored with a measurement.
 
-Response:
-  204 No Content (success)
-```
+## Retention
 
-**Components:**
-- `WebVitalsApiController` — Accept POST requests, validate JSON
-- `WebVitalsCollector` — Store metrics in database
-- `WebVitalsAggregationJob` — Nightly job computing p50/p75/p95 into `web_vitals_aggregates`
-- `WebVitalsCleanupJob` — Daily retention cleanup
-- `WebVitalsWidget` — Admin dashboard widget (`webVitals` in widget-library.xml)
-- `web_vitals` / `web_vitals_aggregates` tables — raw + aggregated storage
+| Data | Kept for | Removed by |
+| --- | --- | --- |
+| Individual measurements (`web_vitals`) | 30 days | A daily cleanup job at 04:05, server time |
+| Nightly percentiles (`web_vitals_aggregates`) | 1 year | The same job |
 
-**Database schema:**
-```sql
-CREATE TABLE web_vitals (
-  id BIGSERIAL PRIMARY KEY,
-  url VARCHAR(2048) NOT NULL,
-  metric_type VARCHAR(50),       -- LCP, CLS, INP, FCP, TTFB
-  value NUMERIC(10, 2),          -- milliseconds, or a 0-1-ish fraction for CLS
-  rating VARCHAR(20),            -- good, needs-improvement, poor
-  session_id VARCHAR(64),        -- visitor session (optional)
-  web_page_id BIGINT REFERENCES web_pages(web_page_id),  -- optional CMS page match
-  user_agent_hash VARCHAR(64),   -- SHA-256 of User-Agent; raw UA is never stored
-  viewport_width SMALLINT,
-  connection_type VARCHAR(16),
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX idx_web_vitals_url_metric_created ON web_vitals(url, metric_type, created_at);
-
-CREATE TABLE web_vitals_aggregates (
-  id BIGSERIAL PRIMARY KEY,
-  url VARCHAR(2048) NOT NULL,
-  metric_type VARCHAR(50) NOT NULL,
-  p50_value NUMERIC(10, 2),
-  p75_value NUMERIC(10, 2),
-  p95_value NUMERIC(10, 2),
-  sample_count INTEGER NOT NULL DEFAULT 0,
-  aggregated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
-  UNIQUE (url, metric_type, aggregated_at)  -- one row per URL/metric/day
-);
-```
-
-Fresh installs get this shape directly from `NEW_10010__new_cms.sql`; existing databases
-get there via `UPGRADE_20260726.2000` (base `web_vitals` table) followed by
-`UPGRADE_20260727.1001` (context columns + `web_vitals_aggregates`) — both must stay in
-sync with the install script per this repo's install/upgrade parity convention.
-
-### Admin Dashboard
-
-**Dashboard Widget** — Real User Metrics Summary (`webVitals`, add via the page-composer widget picker)
-
-```
-Core Web Vitals (Last 7 days)
-
-┌─────────────────────────────────────────────────┐
-│ LCP (Largest Contentful Paint)       2.2 seconds│
-│ 🟢 Good (< 2.5s)          [████████░] 85%       │
-│ 🟡 Needs Improvement                 13%        │
-│ 🔴 Poor                               2%        │
-│ Sample size: 12,450 page views                   │
-└─────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────┐
-│ CLS (Layout Shift)               0.08 unitless  │
-│ 🟢 Good (< 0.1)           [███████░░] 78%       │
-│ 🟡 Needs Improvement                 18%        │
-│ 🔴 Poor                               4%        │
-│ Sample size: 12,450 page views                   │
-└─────────────────────────────────────────────────┘
-
-Top Pages (P75 LCP)
- 1. /news/article         2.3s  🟢
- 2. /products             2.8s  🟡
- 3. /checkout             3.2s  🔴
-```
-
-**Query structure:**
-```sql
-SELECT url,
-       metric_type,
-       PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY value) as p50,
-       PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY value) as p75,
-       PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY value) as p95,
-       COUNT(*) as sample_size
-FROM web_vitals
-WHERE created_at > NOW() - INTERVAL '7 days'
-GROUP BY url, metric_type
-ORDER BY url, metric_type;
-```
-
-## Implementation Checklist
-
-### Phase 1: Backend (Done)
-- [x] Create `web_vitals` table (Flyway migration)
-- [x] Implement `WebVitalsApiController` (API endpoint)
-- [x] Implement `WebVitalsCollector` (storage logic)
-- [x] `web_page_id`/`user_agent_hash`/`viewport_width`/`connection_type` context columns
-- [x] `web_vitals_aggregates` table + `WebVitalsAggregationJob` (nightly p50/p75/p95)
-- [x] `WebVitalsCleanupJob` (retention: 30 days raw, 1 year aggregates)
-
-### Phase 2: Frontend (Done)
-- [x] `web-vitals-collector.js` — PerformanceObserver-based collector (no external library dependency)
-- [x] Add `<script src="${ctx}/javascript/web-vitals-collector.js">` to `main.jsp`, gated by the
-      exact same condition as the other analytics scripts (non-admin page, no DNT/GPC, consent OK)
-- [x] Consent gate integration — the script also independently checks the real
-      `analytics-consent` cookie the banner sets, as defense-in-depth on top of the
-      server-side gate that decides whether the script tag is even emitted
-- [ ] Test metric collection in dev/staging with real traffic
-
-### Phase 3: Admin Dashboard (Done)
-- [x] Build dashboard widget component (`WebVitalsWidget`, JSP at `/admin/web-vitals.jsp`)
-- [x] Register widget (`webVitals` in `widget-library.xml`) — add it to an admin page via the widget picker
-- [x] Display p75 per metric, per page, color-coded Good/Needs Improvement/Poor
-- [ ] 7-day / 30-day / 90-day time window selector (currently fixed to 7 days)
-- [ ] Test with real/seeded data once the collector is wired into pages
-
-### Phase 4: Alerting (Future)
-- [ ] Alert rule: if p75 LCP > 3s for 2 consecutive days
-- [ ] Alert rule: if p95 CLS > 0.25 (indicates regression)
-- [ ] Notify ops team via Sentinel / PagerDuty
-
-## Privacy & Consent
-
-### Data Minimization
-
-**What's sent:**
-- Page URL (path only, no query string)
-- Metric values (numeric)
-- Metric ratings (good/needs-improvement/poor)
-- Session ID (for correlation; optional)
-
-**Not sent:**
-- User identity
-- Referrer
-- Device type
-- Browser info
-- Geographic location
-
-### Consent Gate Integration
-
-RUM respects the existing analytics consent gate (#366):
-
-```javascript
-// In consent-gate code
-if (consentManager.hasAnalyticsConsent()) {
-  initWebVitals();  // Only collect if opted-in
-} else {
-  // Wait for consent
-  consentManager.onConsent('analytics', () => {
-    initWebVitals();
-  });
-}
-```
-
-**Notes:**
-- If no consent gate is active, RUM runs for all visitors
-- If consent gate is active, RUM only runs for visitors who opted-in
-- No third-party services (all data stored server-side)
-
-## Retention & Cleanup
-
-**Raw data retention:** 30 days
-- Space-efficient for recent trends
-- Supports the dashboard's 7-day window
-
-**Aggregated data retention:** 1 year
-- Daily percentiles (p50/p75/p95) per URL per metric
-- Long-term trend analysis
-
-**Cleanup job (daily, `WebVitalsCleanupJob`, 4:05 AM UTC):**
-```sql
-DELETE FROM web_vitals WHERE created_at < NOW() - INTERVAL '30 days';
-DELETE FROM web_vitals_aggregates WHERE aggregated_at < NOW() - INTERVAL '1 year';
-```
-
-**Aggregation job (nightly, `WebVitalsAggregationJob`, 11 PM UTC):**
-```sql
-SELECT DISTINCT url, metric_type FROM web_vitals WHERE created_at > NOW() - INTERVAL '24 hours';
--- then, per (url, metric_type): PERCENTILE_CONT(0.50/0.75/0.95) WITHIN GROUP (ORDER BY value)
--- upserted into web_vitals_aggregates keyed on (url, metric_type, day)
-```
+The nightly percentiles are calculated at 23:00, server time.
 
 ## Troubleshooting
 
-### Metrics not showing up in dashboard
+### Nothing shows on the dashboard
 
-**Check:**
-1. Is `web-vitals-collector.js` loaded in the page? (Not yet added to any template — see Phase 2.)
-   ```bash
-   curl https://example.org/ | grep web-vitals-collector
-   ```
+1. **Wait a night.** The dashboard reads results the nightly job produces.
+2. **Check the script loads.** View the source of a public page while signed out and look for `web-vitals-collector.js`. If it is missing, one of the conditions under "When measurements are collected" is not met for you. Your own browser may be sending Do Not Track.
+3. **Check the request.** In the browser's developer tools, on the Network tab, filter for `/rum/vitals`. A working request answers `204`.
+4. **Check the table.** `SELECT COUNT(*) FROM web_vitals WHERE created_at > NOW() - INTERVAL '1 hour';`
 
-2. Does the browser console show POST to /rum/vitals?
-   ```javascript
-   // In browser DevTools → Network tab, filter by /rum/vitals
-   ```
+### Every page is rated poor
 
-3. Check server logs for API endpoint:
-   ```bash
-   tail -f logs/app.log | grep WebVitalsApi
-   ```
+That usually reflects a real slowdown, not a measurement problem. Start with TTFB: if the server is slow to answer, every other metric suffers. Then look at caching and at large images near the top of the page.
 
-4. Check database has data:
-   ```sql
-   SELECT COUNT(*) FROM web_vitals WHERE created_at > NOW() - INTERVAL '1 hour';
-   ```
+## For developers
 
-### All metrics show "Poor" rating
+| Part | Where |
+| --- | --- |
+| Browser script | `src/main/webapp/javascript/web-vitals-collector.js` |
+| Endpoint | `WebVitalsApiController`, mapped to `/rum/vitals` |
+| Storage | `WebVitalsCollector` |
+| Nightly percentiles | `WebVitalsAggregationJob` |
+| Cleanup | `WebVitalsCleanupJob` |
+| Dashboard | `WebVitalsWidget`, registered as `webVitals` in `widget-library.xml` |
 
-**Likely cause:** Application or infrastructure issue
-
-**Investigate:**
-1. Check app performance: `/admin/monitoring/app-performance`
-2. Check database query time: slow migrations, connection pool?
-3. Check network: AFD → origin latency (Phase 4 Sentinel logs)
-4. Check caching: cache hit rate dropped? (Phase 2: page caching)
-
-### Consent gate blocks RUM data collection
-
-**Expected behavior:** If visitor hasn't consented to analytics, no vitals sent
-
-**Verify:**
-- `consentManager.hasAnalyticsConsent()` returns true
-- Page loads `/javascript/web-vitals-collector.js`
-- Network tab shows POST to /rum/vitals
-
-## Performance Impact
-
-**Client-side overhead:**
-- `web-vitals-collector.js`: no external library fetch, single small script
-- Metric collection: < 1ms overhead (fires after page load)
-- Sending metrics: `sendBeacon`/`fetch keepalive`, doesn't block interactivity
-
-**Server-side overhead:**
-- API endpoint: < 5ms per request (fast INSERT)
-- Database: 1 row per metric (typically 3-5 metrics per page load)
-- Query (for dashboard): ~100ms for weekly aggregates
-
-**Total:** Negligible impact on user experience.
-
-## Image Loading Baseline (Issue #413)
-
-A prerequisite audit for the image transform pipeline (issue #411): added `loading`, `width`,
-`height`, and `decoding` attributes to `<img>` tags across public-facing widget templates, deliberately
-decoupled from #411's srcset/focal-point work so it could ship immediately. Only templates reachable
-from a real end-user page were touched — `WEB-INF/jsp/admin/*` and the other admin-gated JSPs
-(`cms/blog-editor.jsp`, `cms/image-browser.jsp`, `cms/web-page-templates.jsp`) are back-office
-screens, not a CWV concern, and were left alone.
-
-**Lazy-loaded (`loading="lazy" decoding="async"`)** — repeating list/grid/carousel content, where
-the image is never guaranteed to be above the fold: blog post lists (all 4 render variants), item
-directory listings (`items-list`, `items-search-results-list`, `items-card-view`), item
-relationships sidebar, ecommerce cart/order line items, product browser/card-slider grids,
-leaderboard photos, the generic `image` widget, custom-fields image type, activity-list icons, the
-photo-gallery swiper (both the server-rendered slides and the AJAX "switch album" slides), the
-footer logo, and all carousel slides after the first.
-
-**Exempted (`loading="eager"`, no lazy/decoding)** — structurally guaranteed above-the-fold chrome
-or single-hero-image widgets: every site-logo variant in the header (`layout-header-standard.jspf`,
-`layout-header-checkout.jspf`, `cms/logo.jsp`, `cms/toggle-menu.jsp`), the site-confirmation modal
-logo (`main.jsp`), the single-product-photo widget (`ecommerce/product-image.jsp`), the item-detail
-page header banner (`items/item-menu.jsp`, `items/item-extended-menu.jsp`), and a carousel's first
-(`is-active`) slide.
-
-**Left untouched, judgment call** — `items/item-full-form.jsp`'s `#imageUrlPreview`: a live
-JS-swapped upload preview next to the file input the user is actively using. Not passive list
-content (so `loading="lazy"` doesn't fit the exemption logic above either) and no static
-width/height is safe to hardcode since the displayed image changes at runtime to whatever file the
-user just picked.
-
-**Width/height** — only added where a real object with known dimensions is in scope at the template
-(`Item.imageUrl`, `Product.imageUrl`, `BlogPost.imageUrl`, and `sitePropertyMap['site.logo*']` are
-all plain `String`s with no companion dimension data, so most templates could not get this
-attribute without a data-model change, out of scope here):
-- `cms/photo-gallery.jsp` — `FileItem.getWidth()/getHeight()` (guarded: only emitted when > 0,
-  since pre-dimension-tracking rows default to -1). `PhotoListAjax.java`'s JSON payload was extended
-  with the same `width`/`height` fields (also guarded) so the "switch album" AJAX path gets the same
-  treatment as the initial server-rendered slides.
-- `items/activity-list.jsp` — the bundled `apple-touch-icon.png` is a fixed 128×128 asset (verified
-  against the actual file, not assumed from convention).
-- `cms/content-carousel.jsp`'s 4 static size-placeholder images (`image-640-480.png`,
-  `image-1952-850.png`, `image-2034-690.png`, `image-640-240.png`) — dimensions verified against the
-  actual files, not just parsed from the filenames.
-- Analytics tracking pixels got `width="1" height="1"` (not treated as lazy-loadable content — an
-  IO-based lazy load risks the beacon never firing for a visitor who doesn't scroll it into view).
-- Captcha images got a hardcoded `height="40"` (the server always renders at that height); `width`
-  varies per-request with the captcha text length and cannot be statically hardcoded.
-
-**Not done here, left for #411**: `srcset`/responsive variants, focal-point cropping, and
-`fetchpriority="high"` on LCP candidates — all explicitly out of scope per #413's own framing
-("independent of the image transform pipeline").
-
-## Next Steps
-
-1. **Test with real visitor traffic** now that the collector is wired into `main.jsp`
-
-2. **Admin dashboard polish** (remainder of Phase 3)
-   - Add time-window selector (7/30/90 days) — currently fixed to 7 days
-
-3. **Alerting** (Phase 4)
-   - Wire Sentinel dashboard metrics
-   - Alert on regressions (LCP > 3s, CLS > 0.25)
-   - Escalate to ops on-call
-
----
-
-**See Also:**
-- `WebVitalsApiController.java` — API endpoint
-- `WebVitalsCollector.java` — Storage logic
-- `WebVitalsAggregationJob.java` / `WebVitalsCleanupJob.java` — Scheduled jobs
-- `WebVitalsWidget.java` — Admin dashboard widget
-- `UPGRADE_20260726.2000__create_web_vitals_table.sql` / `UPGRADE_20260727.1001__web_vitals_context_and_aggregates.sql` — Database schema
-- [Web Vitals](https://web.dev/vitals/) (documentation)
+The endpoint sits outside `/api/` on purpose. Everything under `/api/` requires the API to be enabled and an API key, and neither makes sense for a request every public page sends anonymously.
