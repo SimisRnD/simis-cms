@@ -37,11 +37,12 @@ env:
   # touching ACR. When the variable is absent the ACR steps are skipped.
   #
   # It is also left empty on a release run, so those steps are skipped there too.
-  # A release is published from a commit that is already on main, and the push run
-  # for that commit has already mirrored its images to ACR, so a release run has
-  # nothing to add. It could not sign in anyway: it runs on the tag, and the
-  # federated credential described at the sign-in step matches only the main
-  # branch. The first release after ACR was connected failed there (AADSTS700213).
+  # A release has to come from a commit that main has already published, which two
+  # steps after checkout enforce, so the push run for that commit has already mirrored
+  # its images to ACR and a release run has nothing to add. It could not sign in
+  # anyway: it runs on the tag, and the federated credential described at the sign-in
+  # step matches only the main branch. The first release after ACR was connected
+  # failed there (AADSTS700213).
   ACR_REGISTRY: ${{ github.event_name != 'release' && vars.ACR_LOGIN_SERVER || '' }}
 
 jobs:
@@ -49,6 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read          # read the source to build from
+      actions: read           # on a release, confirm the push run for the commit succeeded
       packages: write         # publish to the SimIS container registry
       security-events: write  # send image scan results to the Security tab
       id-token: write         # keyless OIDC identity for build provenance
@@ -61,6 +63,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      # A release tag can point at any commit, and this job builds and pushes whatever it
+      # checked out. Refuse a release whose commit is not on main before anything is built
+      # or pushed. This catches a release cut from the wrong commit. It is not a defense
+      # against someone who can push tags: a release run takes this file from the tagged
+      # commit, so restricting who may create release tags is the control for that.
+      - name: Confirm the release commit is on main
+        if: github.event_name == 'release'
+        run: |
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Nothing was built or pushed."
+            exit 1
+          fi
+
+      # The ACR steps are skipped on a release (see ACR_REGISTRY above) on the strength of
+      # one claim: the push run for this commit already mirrored its images there. Check
+      # the claim instead of trusting it. A commit in the middle of a merged branch never
+      # had a push run of its own, and a push run can fail its scan gate before it mirrors
+      # anything; either way the release would name a commit with no image behind it.
+      # Runs are serialized (see concurrency above), so the push run for a commit has
+      # finished before a release run for the same commit starts.
+      - name: Confirm the push run for this commit published it
+        if: github.event_name == 'release' && vars.ACR_LOGIN_SERVER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow publish-images.yml \
+            --event push --commit "$GITHUB_SHA" --status success --limit 1 \
+            --json databaseId --jq 'length')"
+          if [ "$published" != "1" ]; then
+            echo "::error::No successful push run of this workflow was found for $GITHUB_SHA, so its images may not be in ACR. Release from a commit that main has published."
+            exit 1
+          fi
 
       # base is left unset only for "push", where the action's own detection works:
       # a push event carries before/after commits, so it scans exactly what landed.
@@ -283,9 +319,13 @@ jobs:
       - name: Enforce the application image scan gate
         run: trivy image --scanners vuln --severity CRITICAL,HIGH --exit-code 1 "$IMAGE_PREFIX/simis-cms:$GITHUB_SHA"
 
+      # :latest follows main. A release run publishes under the commit SHA only: its
+      # commit may no longer be the newest on main, and it must not move :latest back.
       - name: Push the application image
         run: |
-          docker push "$IMAGE_PREFIX/simis-cms:latest"
+          if [ "$GITHUB_EVENT_NAME" != "release" ]; then
+            docker push "$IMAGE_PREFIX/simis-cms:latest"
+          fi
           docker push "$IMAGE_PREFIX/simis-cms:$GITHUB_SHA"
 
       # Mirror to ACR under the commit SHA plus :latest. App Service follows
@@ -488,7 +528,9 @@ jobs:
           --ignorefile docker/db/.trivyignore
           "$IMAGE_PREFIX/simis-cms-db@${{ steps.db_digest.outputs.digest }}"
 
+      # Not on a release run, for the same reason as the application image's :latest.
       - name: Publish the database image latest tag
+        if: github.event_name != 'release'
         run: docker push "$IMAGE_PREFIX/simis-cms-db:latest"
 
       # Same commit-SHA + :latest pattern as the application image above.
