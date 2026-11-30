@@ -1,7 +1,7 @@
 # Mailing Lists
 
 **Audience:** Site administrators, community managers, DevOps
-**Goal:** Explain what the Mailing Lists feature does, how signups become sends, what to configure before going live on Azure, and what to monitor.
+**Goal:** Explain what the Mailing Lists feature does, how signups become sends, what to configure before going live, and what to monitor.
 
 ## Overview
 
@@ -68,19 +68,18 @@ The app has **two independent send mechanisms**, chosen per list/send at `/admin
 
 The confirm-subscription and unsubscribe emails (transactional, one-off) always go through the direct-SMTP path via the same `jeasy-flows` workflow-YAML mechanism the rest of the app's transactional email uses (`WEB-INF/workflows/*.yml` + `EmailTask`) — they are not affected by which mechanism a list's *newsletter* sends use.
 
-## Azure Deployment Guidance
+## Sending and deployment notes
 
-**Outbound SMTP port 25 is blocked** on Azure App Service and (for most subscription types) VMs — this affects the direct-SMTP send path above regardless of list size. Configure `mail.port` to **587** (authenticated submission) against your SMTP provider; port 25 will silently fail or hang depending on the provider. This is confirmed current Microsoft Learn guidance (last updated July 2026) — see [Troubleshoot Outbound SMTP Connectivity in Azure](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity).
+**Outbound SMTP port 25 is often blocked.** Many cloud hosts block it, which affects the direct-SMTP send path above regardless of list size. Configure `mail.port` to **587** (authenticated submission) against your SMTP provider; port 25 will silently fail or hang depending on the provider.
 
-**Raw SMTP relay is fine for transactional volume (unsubscribe/confirm emails, order confirmations) but risky for bulk newsletter sends.** Sending hundreds/thousands of marketing emails through a generic SMTP relay with no reputation management tends toward the spam folder over time, independent of Azure specifically. For real newsletter volume, prefer either:
+**Raw SMTP relay is fine for transactional volume (unsubscribe/confirm emails, order confirmations) but risky for bulk newsletter sends.** Sending hundreds/thousands of marketing emails through a generic SMTP relay with no reputation management tends toward the spam folder over time. For real newsletter volume, prefer either:
 
 - **MailChimp** (already integrated, `MailChimpCommand`) — reputation management, deliverability tooling, and campaign analytics are MailChimp's job, not yours.
 - **A dedicated ESP as the SMTP relay target** instead of a generic mailbox provider — swap `mail.host_name`/`mail.username`/`mail.password` to point at the ESP's SMTP endpoint; no code change needed since the send path is already relay-agnostic. Reasonable options with Java-integrable REST APIs if you outgrow raw SMTP entirely: **Amazon SES** (cheapest at volume, but starts in a sandbox limited to 200 msgs/24h/verified-recipients-only until you request production access), **SendGrid**, **Postmark** (explicitly separates transactional vs. broadcast traffic into different IP pools — don't run newsletter blasts through a "transactional" stream if you adopt it), **Brevo/Sendinblue** (free tier includes both transactional + marketing, closest like-for-like MailChimp swap), **Mailgun**.
-- **Azure Communication Services (ACS) Email** — a native Azure option explicitly positioned for bulk/marketing (not transactional-only), with its own SPF/DKIM/ARC, bounce/open/click analytics, and suppression-list handling, and its own 587 relay as one of the documented port-25 workarounds. Worth evaluating if you want to stay entirely within Azure's ecosystem rather than adding a third-party vendor.
 
-**Captcha egress**: `EmailSubscribeWidget`/`EmailSubscribeAjax` validate reCAPTCHA/Turnstile server-side (`CaptchaCommand`) on every public signup. If the app runs behind VNet integration with restricted egress (NAT Gateway, firewall), explicitly allow-list the captcha provider's verification endpoint (`www.google.com`/`recaptcha.net` for reCAPTCHA, `challenges.cloudflare.com` for Turnstile) — a blocked verification call fails closed (signup rejected), which is safe but will look like "the signup form is broken" if nobody remembers to open the egress rule.
+**Captcha egress**: `EmailSubscribeWidget`/`EmailSubscribeAjax` validate reCAPTCHA/Turnstile server-side (`CaptchaCommand`) on every public signup. If outbound traffic from the app is restricted, explicitly allow the captcha provider's verification endpoint (`www.google.com`/`recaptcha.net` and `recaptchaenterprise.googleapis.com` for reCAPTCHA, `challenges.cloudflare.com` for Turnstile) — a blocked verification call fails closed (signup rejected), which is safe but will look like "the signup form is broken" if nobody remembers to open the egress rule.
 
-**IP/domain reputation**: a dedicated sending IP only pays off above roughly 100k emails/month of consistent volume; below that, a reputable shared pool (the default for SES/SendGrid/Mailgun/Brevo/ACS) is easier to maintain. Warm up any new sending domain or IP gradually — start with your most-engaged segment and ramp volume over days/weeks — regardless of which provider you choose.
+**IP/domain reputation**: a dedicated sending IP only pays off above roughly 100k emails/month of consistent volume; below that, a reputable shared pool (the default for SES/SendGrid/Mailgun/Brevo) is easier to maintain. Warm up any new sending domain or IP gradually — start with your most-engaged segment and ramp volume over days/weeks — regardless of which provider you choose.
 
 ## Monitoring & What To Watch
 
@@ -111,5 +110,3 @@ Publishing a blog post can optionally trigger a "Notify subscribers" email to a 
 - `MailChimpCommand.java` / `NewsletterSendCommand.java` / `NewsletterQueueJob.java` — send mechanisms
 - `MailingListConfirmSubscriptionWidget.java` / `NewsletterUnsubscribeWidget.java` — public token-based landing pages
 - `WEB-INF/workflows/mailinglists-workflows.yml` — confirmation email playbook
-- [Troubleshoot Outbound SMTP Connectivity in Azure](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/troubleshoot-outbound-smtp-connectivity)
-- [Azure Communication Services Email overview](https://learn.microsoft.com/en-us/azure/communication-services/concepts/email/email-overview)

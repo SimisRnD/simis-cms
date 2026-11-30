@@ -24,13 +24,13 @@ The following steps will guide you through the developer tools and environment s
 
 ```json
   "mapProperty.launch.env": {
-    "CMS_PATH": "/Users/matt/Web/simis-cms",
+    "CMS_PATH": "/home/you/Web/simis-cms",
     "DB_NAME": "simis-cms"
   },
   "deployables": {
-    "/Users/matt/Source/simis/simis-cms/out/exploded/ROOT": {
-      "label": "/Users/matt/Source/simis-cms/out/exploded/ROOT",
-      "path": "/Users/matt/Source/simis-cms/out/exploded/ROOT",
+    "/home/you/Source/simis-cms/out/exploded/ROOT": {
+      "label": "/home/you/Source/simis-cms/out/exploded/ROOT",
+      "path": "/home/you/Source/simis-cms/out/exploded/ROOT",
       "options": {}
     }
   }
@@ -51,4 +51,3 @@ If not specified, the path for file assets and external configuration on Linux i
 - [Foundation for Sites Documentation](https://foundation.zurb.com/sites/docs/)
 - [Font Awesome Icons](https://fontawesome.com/icons?d=gallery)
 - [Apache Commons JEXL](https://commons.apache.org/proper/commons-jexl/reference/syntax.html)
-- [Snyk](https://snyk.io)
