@@ -28,7 +28,7 @@ An optimized web application archive (.war), with production settings, is releas
 - Install the .war into a base container image like "tomcat:11.0-jdk21" (call it ROOT.war for a root web context). The application targets Jakarta Servlet 6.1 and will not start on a Tomcat 9 base.
 - Setup PostgreSQL and PostGIS using a managed service like [Amazon RDS for PostgreSQL](https://aws.amazon.com/rds/postgresql/) with [PostGIS extension](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Appendix.PostgreSQL.CommonDBATasks.PostGIS.html); optionally use a containerized PostgreSQL like "postgres:17" and install the needed extensions
 - Create the PostgreSQL database and user credentials (the default name is "simis-cms" but it can be configured)
-- Decide on a directory location for uploaded and generated assests
+- Decide on a directory location for uploaded and generated assets
 - Set the application's environment variables specific to your deployment strategy
 - Start up the application
 - The database will be installed and Tomcat's log will show the application startup status
@@ -45,10 +45,14 @@ CMS_NODE_TYPE=<empty>|standalone|web
 CMS_PATH=<empty>|${USER_HOME}/Web/simis-cms|/opt/simis
 CMS_SECRET_KEY=<base64 256-bit key; enables encryption at rest for stored secrets (e.g. MFA seeds)>
 CMS_TRUSTED_PROXIES=<regex of trusted reverse-proxy IPs; resolves the real client IP from X-Forwarded-For>
+CMS_CLIENT_IP_HEADER=<optional; a header your proxy sets with the client IP, read instead of X-Forwarded-For>
+CMS_URL=<optional; the site's address, such as https://www.example.com, recorded when the database is first installed>
 DB_SERVER_NAME=
 DB_NAME=
 DB_USER=
 DB_PASSWORD=
+DB_SSL=true|false
+DB_MAX_POOL_SIZE=<optional; the largest number of database connections the application opens>
 DB_MIGRATION_USER=<optional; a second login that owns the schema, see below>
 DB_MIGRATION_PASSWORD=<required with DB_MIGRATION_USER>
 ```
@@ -58,6 +62,10 @@ DB_MIGRATION_PASSWORD=<required with DB_MIGRATION_USER>
 > Integration secrets encrypt when next saved. Existing plaintext values keep working (they are read back unchanged) and are encrypted the next time they are saved through Site Settings. Values that are read-only in the admin UI (production payment keys, set directly in the database) stay plaintext until re-saved — see the release notes for the optional one-time re-encryption step.
 
 > **`CMS_TRUSTED_PROXIES`** — set this when SimIS CMS runs behind a reverse proxy, load balancer, or CDN. Without it, the client address comes from the direct connection (`getRemoteAddr()`), which behind a proxy is the *proxy's* address — so the IP firewall, rate limiting, and geo filtering all act on that one address and analytics/audit logs record it instead of the visitor. Set it to a Java regular expression matching your trusted proxy addresses (for example `10\.\d+\.\d+\.\d+` for a private-range load balancer); the real client IP is then taken from `X-Forwarded-For` **only** for requests arriving through those proxies (SimIS CMS delegates to Tomcat's `RemoteIpFilter`). Leave it unset when the container terminates client connections directly. Do not set it to match untrusted networks — that would let a client spoof its address and bypass the IP controls.
+
+> **`CMS_CLIENT_IP_HEADER`** — some proxies and CDNs don't rely on `X-Forwarded-For` and publish the visitor's address in a header of their own, such as Cloudflare's `CF-Connecting-IP`. Set this to that header's name and it is read instead. It is honored only for requests arriving from an address that matches `CMS_TRUSTED_PROXIES`, so the same spoofing protection applies. One requirement follows: the application must not be reachable except through the proxy, or a client could set the header itself.
+
+> **`DB_MAX_POOL_SIZE`** — leave it unset to use the size the application ships with. The pool is shared with the background job scheduler, so a larger database may suit a higher value. A value that isn't a positive whole number is ignored, with a warning in the log.
 
 ## Running with a data-only database login
 
@@ -99,4 +107,4 @@ CREATE EXTENSION postgis;
 
 ## Upgrading
 
-Upgrading is as simple as replacing the application ROOT.war with a newer version. Check the release notes for any unusual upgrade steps. Always have a database backup for rollbacks. An application rollaback without a database rollback *may* work depending on any database changes.
+Upgrading is as simple as replacing the application ROOT.war with a newer version. Check the upgrade notes for each release you are moving past in the [changelog](https://github.com/SimisRnD/simis-cms/blob/main/CHANGELOG.md). Always have a database backup for rollbacks. An application rollback without a database rollback *may* work depending on any database changes.
