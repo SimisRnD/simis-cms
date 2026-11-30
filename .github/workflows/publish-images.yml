@@ -35,13 +35,22 @@ env:
   # ACR_REGISTRY is the full login-server hostname (e.g. myregistry.azurecr.io).
   # Set via a repository variable so the same workflow runs in forks without
   # touching ACR. When the variable is absent the ACR steps are skipped.
-  ACR_REGISTRY: ${{ vars.ACR_LOGIN_SERVER }}
+  #
+  # It is also left empty on a release run, so those steps are skipped there too.
+  # A release has to come from a commit that main has already published, which two
+  # steps after checkout enforce, so the push run for that commit has already mirrored
+  # its images to ACR and a release run has nothing to add. It could not sign in
+  # anyway: it runs on the tag, and the federated credential described at the sign-in
+  # step matches only the main branch. The first release after ACR was connected
+  # failed there (AADSTS700213).
+  ACR_REGISTRY: ${{ github.event_name != 'release' && vars.ACR_LOGIN_SERVER || '' }}
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
       contents: read          # read the source to build from
+      actions: read           # on a release, confirm the push run for the commit succeeded
       packages: write         # publish to the SimIS container registry
       security-events: write  # send image scan results to the Security tab
       id-token: write         # keyless OIDC identity for build provenance
@@ -54,6 +63,40 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+
+      # A release tag can point at any commit, and this job builds and pushes whatever it
+      # checked out. Refuse a release whose commit is not on main before anything is built
+      # or pushed. This catches a release cut from the wrong commit. It is not a defense
+      # against someone who can push tags: a release run takes this file from the tagged
+      # commit, so restricting who may create release tags is the control for that.
+      - name: Confirm the release commit is on main
+        if: github.event_name == 'release'
+        run: |
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Release $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Nothing was built or pushed."
+            exit 1
+          fi
+
+      # The ACR steps are skipped on a release (see ACR_REGISTRY above) on the strength of
+      # one claim: the push run for this commit already mirrored its images there. Check
+      # the claim instead of trusting it. A commit in the middle of a merged branch never
+      # had a push run of its own, and a push run can fail its scan gate before it mirrors
+      # anything; either way the release would name a commit with no image behind it.
+      # Runs are serialized (see concurrency above), so the push run for a commit has
+      # finished before a release run for the same commit starts.
+      - name: Confirm the push run for this commit published it
+        if: github.event_name == 'release' && vars.ACR_LOGIN_SERVER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow publish-images.yml \
+            --event push --commit "$GITHUB_SHA" --status success --limit 1 \
+            --json databaseId --jq 'length')"
+          if [ "$published" != "1" ]; then
+            echo "::error::No successful push run of this workflow was found for $GITHUB_SHA, so its images may not be in ACR. Release from a commit that main has published."
+            exit 1
+          fi
 
       # base is left unset only for "push", where the action's own detection works:
       # a push event carries before/after commits, so it scans exactly what landed.
@@ -187,20 +230,16 @@ jobs:
       - name: Sign in to the registry
         run: echo '${{ secrets.GITHUB_TOKEN }}' | docker login "$REGISTRY" -u '${{ github.actor }}' --password-stdin
 
-      # Resolve the version tag used for ACR pushes: the release tag name on a
-      # release event (e.g. v1.2.3), the commit SHA for every other trigger.
-      # Stored in VERSION_TAG so both image push steps can reference it.
+      # The tag used for ACR pushes and for the deploy: the commit SHA. The ACR steps
+      # never run on a release (see ACR_REGISTRY above), so there is no release-name
+      # tag there; a release maps to its image through the commit its tag points at.
+      # Stored in VERSION_TAG so both image push steps and the deploy can reference it.
       - name: Resolve image version tag
-        run: |
-          if [[ "$GITHUB_EVENT_NAME" == "release" ]]; then
-            echo "VERSION_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-          else
-            echo "VERSION_TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
-          fi
+        run: echo "VERSION_TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
 
       # Workload-identity federation: no client secret is stored anywhere.
       # The three identifiers are non-sensitive and live as repository variables.
-      # Skip when ACR_REGISTRY is not set (forks, local branches).
+      # Skipped when ACR_REGISTRY is empty (forks, local branches, release runs).
       #
       # The federated credential in Entra ID must match the subject GitHub actually
       # presents. Two things about that, both learned the hard way on 2026-08-13:
@@ -280,15 +319,19 @@ jobs:
       - name: Enforce the application image scan gate
         run: trivy image --scanners vuln --severity CRITICAL,HIGH --exit-code 1 "$IMAGE_PREFIX/simis-cms:$GITHUB_SHA"
 
+      # :latest follows main. A release run publishes under the commit SHA only: its
+      # commit may no longer be the newest on main, and it must not move :latest back.
       - name: Push the application image
         run: |
-          docker push "$IMAGE_PREFIX/simis-cms:latest"
+          if [ "$GITHUB_EVENT_NAME" != "release" ]; then
+            docker push "$IMAGE_PREFIX/simis-cms:latest"
+          fi
           docker push "$IMAGE_PREFIX/simis-cms:$GITHUB_SHA"
 
-      # Mirror to ACR with a version tag (release tag or commit SHA) plus
-      # :latest. App Service follows :latest via its managed identity pull;
-      # the version tag lets a rollback pin to a known-good image without
-      # rebuilding. Skipped when ACR_REGISTRY is not set.
+      # Mirror to ACR under the commit SHA plus :latest. App Service follows
+      # :latest via its managed identity pull; the SHA tag lets a rollback pin
+      # to a known-good image without rebuilding. Skipped when ACR_REGISTRY is
+      # empty.
       - name: Push the application image to ACR
         if: env.ACR_REGISTRY != ''
         run: |
@@ -485,10 +528,12 @@ jobs:
           --ignorefile docker/db/.trivyignore
           "$IMAGE_PREFIX/simis-cms-db@${{ steps.db_digest.outputs.digest }}"
 
+      # Not on a release run, for the same reason as the application image's :latest.
       - name: Publish the database image latest tag
+        if: github.event_name != 'release'
         run: docker push "$IMAGE_PREFIX/simis-cms-db:latest"
 
-      # Same version-tag + :latest pattern as the application image above.
+      # Same commit-SHA + :latest pattern as the application image above.
       - name: Push the database image to ACR
         if: env.ACR_REGISTRY != ''
         run: |
