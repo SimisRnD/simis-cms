@@ -1,0 +1,61 @@
+Partial User Agent,Label
+Googlebot,Google
+Bingbot,Bing
+Slurp,Yahoo
+DuckDuckBot,DuckDuckGo
+Baiduspider,Baidu
+YandexBot,Yandex
+Applebot,Apple
+facebookexternalhit,Facebook/Meta link preview
+Twitterbot,Twitter/X link preview
+LinkedInBot,LinkedIn link preview
+WhatsApp,WhatsApp link preview
+TelegramBot,Telegram link preview
+AhrefsBot,Ahrefs SEO crawler
+SemrushBot,Semrush SEO crawler
+MJ12bot,Majestic SEO crawler
+DotBot,Moz SEO crawler
+PetalBot,Huawei Petal Search crawler
+ia_archiver,Internet Archive / Alexa
+GPTBot,OpenAI training crawler
+OAI-SearchBot,OpenAI search crawler
+ChatGPT-User,ChatGPT user-triggered fetch
+ClaudeBot,Anthropic training crawler
+Claude-User,Claude user-triggered fetch
+Claude-SearchBot,Anthropic search crawler
+PerplexityBot,Perplexity crawler
+Perplexity-User,Perplexity user-triggered fetch
+Bytespider,ByteDance/TikTok crawler
+meta-externalagent,Meta AI training crawler
+meta-externalfetcher,Meta AI user-triggered fetch
+Amazonbot,Amazon crawler
+CCBot,Common Crawl
+DuckAssistBot,DuckDuckGo AI answers fetch
+MistralAI-User,Mistral user-triggered fetch
+Google-CloudVertexBot,Google Vertex AI crawler
+GoogleOther,Google generic crawler
+AdsBot-Google,Google Ads landing page check
+Mediapartners-Google,Google AdSense crawler
+Google-InspectionTool,Google Search Console testing tools
+Storebot-Google,Google Shopping crawler
+BingPreview,Bing page preview
+cohere-ai,Cohere crawler
+Diffbot,Diffbot crawler
+ImagesiftBot,Imagesift image crawler
+Timpibot,Timpi crawler
+archive.org_bot,Internet Archive crawler
+Slackbot,Slack link preview
+Discordbot,Discord link preview
+Pinterestbot,Pinterest crawler
+redditbot,Reddit link preview
+UptimeRobot,UptimeRobot monitor
+DataForSeoBot,DataForSEO crawler
+Barkrowler,Babbar SEO crawler
+BLEXBot,WebMeUp SEO crawler
+SiteAuditBot,Semrush site audit crawler
+SeznamBot,Seznam search crawler
+Sogou,Sogou search crawler
+HeadlessChrome,Headless Chrome automation
+python-requests,Python requests library
+Scrapy,Scrapy scraping framework
+Go-http-client,Go HTTP client

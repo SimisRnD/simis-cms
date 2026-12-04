@@ -187,4 +187,53 @@ class SaveBotUserAgentCommandTest {
       cache.verify(() -> LoadBotUserAgentListCommand.addToCache(any(BotUserAgent.class)), times(1));
     }
   }
+
+  @Test
+  void changingAValueRemembersTheOldOneAsRemovedAndForgetsAnyRemovalOfTheNewOne() throws Exception {
+    // Changing "OldSignature" to "NewSignature" takes the old value off the list just as a delete
+    // would, so it has to be remembered the same way or the shipped signature file adds it back
+    BotUserAgent existing = new BotUserAgent();
+    existing.setId(5L);
+    existing.setUserAgent("OldSignature");
+
+    BotUserAgent bean = new BotUserAgent();
+    bean.setId(5L);
+    bean.setUserAgent("NewSignature");
+
+    BotUserAgent saved = new BotUserAgent();
+    saved.setId(5L);
+    saved.setUserAgent("NewSignature");
+
+    try (MockedStatic<BotUserAgentRepository> repository = mockStatic(BotUserAgentRepository.class);
+        MockedStatic<LoadBotUserAgentListCommand> cache = mockStatic(LoadBotUserAgentListCommand.class)) {
+      repository.when(() -> BotUserAgentRepository.findById(5L)).thenReturn(existing);
+      repository.when(() -> BotUserAgentRepository.save(any(BotUserAgent.class))).thenReturn(saved);
+
+      SaveBotUserAgentCommand.save(bean);
+
+      repository.verify(() -> BotUserAgentRepository.markRemoved("OldSignature"));
+      repository.verify(() -> BotUserAgentRepository.clearRemoved("NewSignature"));
+    }
+  }
+
+  @Test
+  void addingASignatureForgetsAnEarlierRemovalOfIt() throws Exception {
+    // An admin who removed a signature and then adds it again wants it on the list
+    BotUserAgent bean = new BotUserAgent();
+    bean.setUserAgent("Scrapy");
+
+    BotUserAgent saved = new BotUserAgent();
+    saved.setId(9L);
+    saved.setUserAgent("Scrapy");
+
+    try (MockedStatic<BotUserAgentRepository> repository = mockStatic(BotUserAgentRepository.class);
+        MockedStatic<LoadBotUserAgentListCommand> cache = mockStatic(LoadBotUserAgentListCommand.class)) {
+      repository.when(() -> BotUserAgentRepository.save(any(BotUserAgent.class))).thenReturn(saved);
+
+      SaveBotUserAgentCommand.save(bean);
+
+      repository.verify(() -> BotUserAgentRepository.clearRemoved("Scrapy"));
+      repository.verify(() -> BotUserAgentRepository.markRemoved(any()), never());
+    }
+  }
 }

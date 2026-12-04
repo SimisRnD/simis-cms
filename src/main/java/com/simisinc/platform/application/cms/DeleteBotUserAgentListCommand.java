@@ -32,6 +32,11 @@ public class DeleteBotUserAgentListCommand {
 
   public static boolean delete(BotUserAgent record) {
     boolean removed = BotUserAgentRepository.remove(record);
+    if (removed) {
+      // Remember the removal, or the next release's shipped signature file would add it back
+      // (see UpdateBotUserAgentListCommand)
+      BotUserAgentRepository.markRemoved(record.getUserAgent());
+    }
     LoadBotUserAgentListCommand.removeFromCache(record);
     return removed;
   }
