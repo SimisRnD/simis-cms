@@ -88,7 +88,14 @@ public class SaveBotUserAgentCommand {
         BotUserAgent staleRecord = new BotUserAgent();
         staleRecord.setUserAgent(previousUserAgent);
         LoadBotUserAgentListCommand.removeFromCache(staleRecord);
+        // Changing a value takes the old one off the list just as a delete does, so remember it
+        // the same way; otherwise the shipped signature file would add the old value back
+        if (!previousUserAgent.equalsIgnoreCase(botUserAgent.getUserAgent())) {
+          BotUserAgentRepository.markRemoved(previousUserAgent);
+        }
       }
+      // An admin saving a value has decided it belongs on the list, so forget any earlier removal
+      BotUserAgentRepository.clearRemoved(botUserAgent.getUserAgent());
       LoadBotUserAgentListCommand.addToCache(botUserAgent);
     }
     return botUserAgent;
