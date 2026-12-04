@@ -254,6 +254,10 @@
         <include name="**/*.mmdb"/>
         <include name="**/*.properties"/>
         <include name="**/*.json"/>
+        <!-- The shipped bot signatures (WEB-INF/bot-list), read at startup by
+             UpdateBotUserAgentListCommand. This list is an allow-list: a file type missing
+             from it is left out of the WAR without any error. -->
+        <include name="**/*.csv"/>
       </fileset>
     </copy>
     <copy todir="${target.dir}/${project}/WEB-INF/classes">
@@ -478,6 +482,7 @@
         <include name="**/*.tld"/>
         <include name="**/*.mmdb"/>
         <include name="**/*.properties"/>
+        <include name="**/*.csv"/>
       </fileset>
     </copy>
     <copy todir="${exploded.work.dir}/WEB-INF/classes" preservelastmodified="true">
