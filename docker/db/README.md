@@ -71,6 +71,13 @@ what was verified:
     arrives as `under_investigation`.
   - **Command-line tools** — CVE-2026-52490 (`tiffcrop`) and CVE-2026-12064 (the `curl` tool)
     are `vulnerable_code_not_present`: neither tool is installed.
+- **MariaDB client library** (libmariadb3, mariadb-common) — triaged one CVE at a time. Both
+  packages are installed only because GDAL links the client library, and only
+  `postgis_raster`, which is never created, loads GDAL. Flaws in the MariaDB or MySQL server
+  (most recently CVE-2026-101775, -101796 and -144663) are `vulnerable_code_not_present`: no
+  server is installed, only the client library and one configuration file. CVE-2026-101679,
+  in the client programs, is `vulnerable_code_not_in_execute_path`: no client program is
+  installed, and no running process loads the library.
 - **Perl** (perl, perl-base, perl-modules, libperl) — `vulnerable_code_not_in_execute_path`.
   `postgresql-17-plperl` is **not installed**, so the engine cannot invoke Perl, and the
   entrypoint is the stock postgres shell entrypoint.
