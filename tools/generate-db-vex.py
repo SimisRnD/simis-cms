@@ -528,6 +528,47 @@ CVE_POLICY = {
         "file. " + MARIADB_CLIENT_ONLY + " MariaDB also names 10.11.19, the installed version, as "
         "the fix.",
     ),
+    # The next three are Oracle MySQL CVEs that MariaDB lists as fixed in 10.11.20, one release
+    # after the installed 10.11.19, so none of them can rest on the version. Verified against
+    # the image built from docker/db/Dockerfile (libmariadb3 and mariadb-common
+    # 1:10.11.19-0+deb12u1): no mariadb-server, mariadb-client or mysql-* program package is
+    # installed, and postgres and postgis-3.so do not load libmariadb.so.3 (ldd).
+    "CVE-2026-101679": (
+        NOT_IN_PATH,
+        "Oracle's record places the flaw in the client programs shipped with MySQL Server "
+        "(component: Client programs), and MariaDB lists it as fixed in 10.11.20. The image "
+        "ships no MariaDB or MySQL client program and no server: libmariadb3 is the client "
+        "library with its client authentication plugins, and mariadb-common is a single "
+        "configuration file. Neither vendor names the code at fault, so this does not rest "
+        "on the client library being free of it: no running process loads the library. "
+        + MARIADB_CLIENT_ONLY,
+    ),
+    "CVE-2026-101775": (
+        NOT_PRESENT,
+        "Oracle's record places the flaw in the server's replication component (component: "
+        "Server: Replication), and MariaDB lists it as fixed in 10.11.20. The image ships no "
+        "MariaDB or MySQL server and so no replication code: libmariadb3 is the client library "
+        "with its client authentication plugins, and mariadb-common is a single configuration "
+        "file. " + MARIADB_CLIENT_ONLY,
+    ),
+    "CVE-2026-101796": (
+        NOT_PRESENT,
+        "Oracle's record places the flaw in the server's replication component (component: "
+        "Server: Replication), and MariaDB lists it as fixed in 10.11.20. The image ships no "
+        "MariaDB or MySQL server and so no replication code: libmariadb3 is the client library "
+        "with its client authentication plugins, and mariadb-common is a single configuration "
+        "file. " + MARIADB_CLIENT_ONLY,
+    ),
+    "CVE-2026-144663": (
+        NOT_PRESENT,
+        "The flaw is in the MariaDB server's InnoDB storage engine, in "
+        "wsrep_store_key_val_for_row(), which builds Galera write-set certification keys on a "
+        "cluster node. The image ships no MariaDB server and so no InnoDB or Galera code: "
+        "libmariadb3 is the client library with its client authentication plugins, and "
+        "mariadb-common is a single configuration file. " + MARIADB_CLIENT_ONLY + " The CVE "
+        "record also lists the 10.11 line as affected only before 10.11.16, and the installed "
+        "version is 10.11.19.",
+    ),
     "CVE-2026-85091": (
         NOT_PRESENT,
         "The overflow is in gz_vacate(), part of zlib's gzFile write path. The advisory bounds the "
