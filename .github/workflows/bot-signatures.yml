@@ -1,0 +1,114 @@
+# Proposes new bot user-agent signatures, weekly, as a pull request.
+#
+# The CMS counts a session as a bot when its User-Agent contains a signature from the
+# bot_list table. The signatures a release ships are in
+# src/main/webapp/WEB-INF/bot-list/bot-signatures.csv and are merged into that table at
+# startup. That file only grows when somebody edits it, and from August to December 2026
+# nobody did, so new crawlers were counted as human visitors.
+#
+# This workflow downloads the crawler-user-agents list, runs tools/sync-bot-signatures.py to
+# append the crawlers that are new, and opens a pull request. A person reviews every row:
+# an entry that is too broad would count real visitors as bots, which is why the running
+# application never fetches this list itself. See the tool's docstring for what it accepts
+# and how tools/bot-signatures-seen.txt keeps a rejected row from coming back.
+#
+# Three things to know before relying on it:
+#
+#   - The repository setting "Allow GitHub Actions to create and approve pull requests"
+#     (Settings > Actions > General) must be on, or the last step fails with a 403.
+#   - A pull request opened with GITHUB_TOKEN does not trigger other workflows, so the
+#     required checks will not start by themselves. Close and reopen the pull request, or
+#     push a commit to it, to run them.
+#   - It will not open a second pull request while one from the same branch is open. Merge
+#     or close that one first; the next run picks up whatever is still new.
+#
+# The feed is third-party text. No step puts any of it on a command line: the tool reads it
+# from a file, restricts what it writes to a small character set, and the commit message and
+# pull request title are fixed strings.
+name: Bot signatures
+
+on:
+  schedule:
+    # Mondays, 09:17 UTC. Off the hour, where scheduled runs are delayed least.
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bot-signatures
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    # A fork has no use for a weekly pull request against itself.
+    if: github.repository == 'SimisRnD/simis-cms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push the proposal branch
+      pull-requests: write   # open the pull request
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: maint/bot-signatures-update
+      FEED_URL: https://raw.githubusercontent.com/monperrus/crawler-user-agents/master/crawler-user-agents.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Stop if a proposal is already open
+        id: open
+        run: |
+          set -euo pipefail
+          count=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" != "0" ]; then
+            echo "A bot signature pull request is already open; nothing to do until it is merged or closed."
+          fi
+
+      - name: Download the crawler list
+        if: steps.open.outputs.count == '0'
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --max-time 60 \
+            --output "$RUNNER_TEMP/crawler-user-agents.json" "$FEED_URL"
+
+      # ubuntu-latest ships python3; no extra setup needed. Exits 2 on a feed that is not
+      # JSON or is implausibly short, which fails the run instead of recording nothing new.
+      - name: Add the signatures that are new
+        if: steps.open.outputs.count == '0'
+        run: |
+          set -euo pipefail
+          python3 tools/sync-bot-signatures.py . \
+            --feed "$RUNNER_TEMP/crawler-user-agents.json" --write > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md"
+
+      - name: Open the pull request
+        if: steps.open.outputs.count == '0'
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Nothing new in the crawler list."
+            exit 0
+          fi
+          {
+            echo "Weekly comparison of the shipped bot signatures against the"
+            echo "[crawler-user-agents](https://github.com/monperrus/crawler-user-agents) list."
+            echo
+            cat "$RUNNER_TEMP/report.md"
+            echo
+            echo "Before merging: read each added row. A signature is a plain, case-insensitive"
+            echo "substring match against every visitor's User-Agent, so one that is too broad counts"
+            echo "real visitors as bots. Checks do not start by themselves on this pull request;"
+            echo "close and reopen it to run them."
+          } > "$RUNNER_TEMP/body.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --force-create "$BRANCH"
+          git add src/main/webapp/WEB-INF/bot-list/bot-signatures.csv tools/bot-signatures-seen.txt
+          git commit --message "Add new bot signatures from the crawler-user-agents list"
+          git push --force origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" \
+            --title "Add new bot signatures from the crawler-user-agents list" \
+            --body-file "$RUNNER_TEMP/body.md" \
+            --label maintenance
