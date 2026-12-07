@@ -18,6 +18,7 @@ package com.simisinc.platform.presentation.widgets.cms;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -536,6 +537,115 @@ class BlogEditorWidgetTest extends WidgetBase {
 
       assertEquals("/news", result.getRedirect());
       loadBlog.verifyNoInteractions();
+    }
+  }
+
+  /**
+   * The published date records when a post first went live. The editor used to stamp the current
+   * time on every save with "Publish it?" checked, so correcting a typo in an old post told
+   * search engines, through the Article markup BlogPostWidget builds from this field, that the
+   * post had been published that day.
+   */
+  @Test
+  void postKeepsThePublishedDateWhenAnAlreadyPublishedPostIsEdited()
+      throws InvocationTargetException, IllegalAccessException {
+    Timestamp firstPublished = Timestamp.valueOf("2019-08-19 12:00:00");
+    BlogPost existing = blogPost(5L, firstPublished);
+    BlogPost saved = blogPost(5L, firstPublished);
+    addQueryParameter(widgetContext, "id", "5");
+    addQueryParameter(widgetContext, "title", "A Post, Corrected");
+    addQueryParameter(widgetContext, "enabled", "true");
+
+    try (MockedStatic<LoadBlogPostCommand> loadPost = mockStatic(LoadBlogPostCommand.class);
+        MockedStatic<SaveBlogPostCommand> savePost = mockStatic(SaveBlogPostCommand.class)) {
+      loadPost.when(() -> LoadBlogPostCommand.loadBlogPostById(5L)).thenReturn(existing);
+      savePost.when(() -> SaveBlogPostCommand.saveBlogPost(any())).thenReturn(saved);
+
+      new BlogEditorWidget().post(widgetContext);
+
+      ArgumentCaptor<BlogPost> blogPostCaptor = ArgumentCaptor.forClass(BlogPost.class);
+      savePost.verify(() -> SaveBlogPostCommand.saveBlogPost(blogPostCaptor.capture()));
+      assertEquals(firstPublished, blogPostCaptor.getValue().getPublished(),
+          "editing a published post must not move its published date");
+    }
+  }
+
+  /**
+   * The kept date has to be the stored one. BeanUtils.populate() copies every request parameter
+   * onto the bean, "published" included, so a date read back off the bean after that point would
+   * be whatever the request said it was.
+   */
+  @Test
+  void postIgnoresAPublishedDateSentWithTheFormWhenEditingAPublishedPost()
+      throws InvocationTargetException, IllegalAccessException {
+    Timestamp firstPublished = Timestamp.valueOf("2019-08-19 12:00:00");
+    BlogPost existing = blogPost(5L, firstPublished);
+    BlogPost saved = blogPost(5L, firstPublished);
+    addQueryParameter(widgetContext, "id", "5");
+    addQueryParameter(widgetContext, "title", "A Post");
+    addQueryParameter(widgetContext, "enabled", "true");
+    addQueryParameter(widgetContext, "published", "2001-01-01 00:00:00");
+
+    try (MockedStatic<LoadBlogPostCommand> loadPost = mockStatic(LoadBlogPostCommand.class);
+        MockedStatic<SaveBlogPostCommand> savePost = mockStatic(SaveBlogPostCommand.class)) {
+      loadPost.when(() -> LoadBlogPostCommand.loadBlogPostById(5L)).thenReturn(existing);
+      savePost.when(() -> SaveBlogPostCommand.saveBlogPost(any())).thenReturn(saved);
+
+      new BlogEditorWidget().post(widgetContext);
+
+      ArgumentCaptor<BlogPost> blogPostCaptor = ArgumentCaptor.forClass(BlogPost.class);
+      savePost.verify(() -> SaveBlogPostCommand.saveBlogPost(blogPostCaptor.capture()));
+      assertEquals(firstPublished, blogPostCaptor.getValue().getPublished());
+    }
+  }
+
+  @Test
+  void postStampsThePublishedDateWhenADraftIsPublished()
+      throws InvocationTargetException, IllegalAccessException {
+    BlogPost existing = blogPost(5L, null); // a draft
+    BlogPost saved = blogPost(5L, new Timestamp(System.currentTimeMillis()));
+    addQueryParameter(widgetContext, "id", "5");
+    addQueryParameter(widgetContext, "title", "A Post");
+    addQueryParameter(widgetContext, "enabled", "true");
+    long before = System.currentTimeMillis();
+
+    try (MockedStatic<LoadBlogPostCommand> loadPost = mockStatic(LoadBlogPostCommand.class);
+        MockedStatic<SaveBlogPostCommand> savePost = mockStatic(SaveBlogPostCommand.class);
+        MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      loadPost.when(() -> LoadBlogPostCommand.loadBlogPostById(5L)).thenReturn(existing);
+      savePost.when(() -> SaveBlogPostCommand.saveBlogPost(any())).thenReturn(saved);
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByNameAsBoolean("blogPost.review.required")).thenReturn(false);
+
+      new BlogEditorWidget().post(widgetContext);
+
+      ArgumentCaptor<BlogPost> blogPostCaptor = ArgumentCaptor.forClass(BlogPost.class);
+      savePost.verify(() -> SaveBlogPostCommand.saveBlogPost(blogPostCaptor.capture()));
+      Timestamp published = blogPostCaptor.getValue().getPublished();
+      assertNotNull(published, "publishing a draft must set its published date");
+      assertTrue(published.getTime() >= before && published.getTime() <= System.currentTimeMillis(),
+          "a newly published post is dated at the moment it is published, got " + published);
+    }
+  }
+
+  @Test
+  void postClearsThePublishedDateWhenAPublishedPostIsUnpublished()
+      throws InvocationTargetException, IllegalAccessException {
+    BlogPost existing = blogPost(5L, Timestamp.valueOf("2019-08-19 12:00:00"));
+    BlogPost saved = blogPost(5L, null);
+    addQueryParameter(widgetContext, "id", "5");
+    addQueryParameter(widgetContext, "title", "A Post");
+    // No "enabled" param -- "Publish it?" was unticked
+
+    try (MockedStatic<LoadBlogPostCommand> loadPost = mockStatic(LoadBlogPostCommand.class);
+        MockedStatic<SaveBlogPostCommand> savePost = mockStatic(SaveBlogPostCommand.class)) {
+      loadPost.when(() -> LoadBlogPostCommand.loadBlogPostById(5L)).thenReturn(existing);
+      savePost.when(() -> SaveBlogPostCommand.saveBlogPost(any())).thenReturn(saved);
+
+      new BlogEditorWidget().post(widgetContext);
+
+      ArgumentCaptor<BlogPost> blogPostCaptor = ArgumentCaptor.forClass(BlogPost.class);
+      savePost.verify(() -> SaveBlogPostCommand.saveBlogPost(blogPostCaptor.capture()));
+      assertNull(blogPostCaptor.getValue().getPublished());
     }
   }
 

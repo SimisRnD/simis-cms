@@ -164,6 +164,9 @@ public class BlogEditorWidget extends GenericWidget {
     long blogPostId = context.getParameterAsLong("id");
     BlogPost blogPostBean = blogPostId > -1 ? LoadBlogPostCommand.loadBlogPostById(blogPostId) : null;
     boolean wasAlreadyPublished = blogPostBean != null && blogPostBean.getPublished() != null;
+    // When the post first went live. Read here, before BeanUtils.populate() below can overwrite it
+    // from a "published" request parameter, so that an edit keeps the stored date.
+    Timestamp firstPublished = blogPostBean != null ? blogPostBean.getPublished() : null;
     if (blogPostBean == null) {
       blogPostBean = new BlogPost();
     }
@@ -226,7 +229,10 @@ public class BlogEditorWidget extends GenericWidget {
       }
     }
     if (isPublished) {
-      blogPostBean.setPublished(new Timestamp(System.currentTimeMillis()));
+      // Only the step from draft to published is dated now. Saving an edit to a post that is
+      // already live keeps its date: BlogPostWidget reports this field as the article's
+      // publication date, so stamping every save made an old post look published today.
+      blogPostBean.setPublished(wasAlreadyPublished ? firstPublished : new Timestamp(System.currentTimeMillis()));
     } else {
       blogPostBean.setPublished(null);
       if (wasAlreadyPublished) {
