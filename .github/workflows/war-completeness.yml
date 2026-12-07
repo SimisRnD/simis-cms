@@ -63,3 +63,9 @@ jobs:
       # that do not exist went unnoticed (issue 1862).
       - name: Fail if the WAR ships an unreachable vendor build or drops a referenced asset
         run: python3 tools/check-vendor-builds.py --war target/simis-cms.war --root .
+      # The WAR's WEB-INF resources are copied by an include list of file types in build.xml, so
+      # a file of a type not on that list is dropped with no error. The bot signature file is
+      # read at startup; without it the CMS logs one warning and the bot list stops receiving
+      # new crawlers, which is the four-month gap the file was added to close.
+      - name: Fail if the WAR is missing the shipped bot signatures
+        run: unzip -l target/simis-cms.war | grep -q 'WEB-INF/bot-list/bot-signatures.csv$'

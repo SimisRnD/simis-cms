@@ -26,7 +26,10 @@ import java.io.File;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Persists and retrieves bot user-agent signature objects
@@ -39,6 +42,7 @@ public class BotUserAgentRepository {
 
   private static String TABLE_NAME = "bot_list";
   private static String[] PRIMARY_KEY = new String[]{"bot_list_id"};
+  private static String REMOVED_TABLE_NAME = "bot_list_removed";
 
   private static DataResult query(DataConstraints constraints) {
     return DB.selectAllFrom(TABLE_NAME, null, constraints, BotUserAgentRepository::buildRecord);
@@ -95,6 +99,78 @@ public class BotUserAgentRepository {
       return null;
     }
     return record;
+  }
+
+  /**
+   * Adds a signature unless one with the same value already exists. Used by the startup merge of
+   * the shipped signature file, which every node runs: two nodes starting together would otherwise
+   * race on the unique user_agent index and log an error for a row that is already there.
+   *
+   * @return true when a row was inserted; false when the signature was already there (or the
+   *         insert failed, which DB logs)
+   */
+  public static boolean addIfAbsent(BotUserAgent record) {
+    SqlUtils insertValues = new SqlUtils()
+        .add("user_agent", StringUtils.trimToNull(record.getUserAgent()))
+        .addIfExists("label", StringUtils.trimToNull(record.getLabel()));
+    return DB.insertIntoWithConflict(TABLE_NAME, insertValues, "ON CONFLICT DO NOTHING");
+  }
+
+  /**
+   * Records that an admin removed a signature, so the shipped signature file does not add it back.
+   */
+  public static void markRemoved(String userAgent) {
+    String value = normalizeRemoved(userAgent);
+    if (value == null) {
+      return;
+    }
+    SqlUtils insertValues = new SqlUtils().add("user_agent", value);
+    DB.insertIntoWithConflict(REMOVED_TABLE_NAME, insertValues, "ON CONFLICT DO NOTHING");
+  }
+
+  /**
+   * Forgets a removal, for when an admin adds the signature again.
+   */
+  public static void clearRemoved(String userAgent) {
+    String value = normalizeRemoved(userAgent);
+    if (value == null) {
+      return;
+    }
+    DB.deleteFrom(REMOVED_TABLE_NAME, new SqlUtils().add("user_agent = ?", value));
+  }
+
+  /**
+   * @return the lower-cased signatures that admins have removed
+   */
+  public static Set<String> findRemovedUserAgents() {
+    Set<String> removed = new HashSet<>();
+    DataConstraints constraints = new DataConstraints();
+    constraints.setDefaultColumnToSortBy("user_agent");
+    DataResult result = DB.selectAllFrom(REMOVED_TABLE_NAME, null, constraints,
+        BotUserAgentRepository::buildRemovedRecord);
+    for (Object record : result.getRecords()) {
+      String value = normalizeRemoved(((BotUserAgent) record).getUserAgent());
+      if (value != null) {
+        removed.add(value);
+      }
+    }
+    return removed;
+  }
+
+  private static String normalizeRemoved(String userAgent) {
+    String value = StringUtils.trimToNull(userAgent);
+    return value == null ? null : value.toLowerCase(Locale.ROOT);
+  }
+
+  private static BotUserAgent buildRemovedRecord(ResultSet rs) {
+    try {
+      BotUserAgent record = new BotUserAgent();
+      record.setUserAgent(rs.getString("user_agent"));
+      return record;
+    } catch (SQLException se) {
+      LOG.error("buildRemovedRecord", se);
+      return null;
+    }
   }
 
   public static BotUserAgent update(BotUserAgent record) {
