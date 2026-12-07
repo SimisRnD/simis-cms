@@ -44,6 +44,7 @@ import com.simisinc.platform.application.SecretCryptoCommand;
 import com.simisinc.platform.application.admin.DatabaseCommand;
 import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.application.cms.ImportLegacyRedirectsCommand;
+import com.simisinc.platform.application.cms.UpdateBotUserAgentListCommand;
 import com.simisinc.platform.application.filesystem.FileSystemCommand;
 import com.simisinc.platform.application.maps.GeoIPCommand;
 import com.simisinc.platform.domain.model.cms.Content;
@@ -216,6 +217,10 @@ public class ContextListener implements ServletContextListener {
     // database-backed web_redirects table (issue #408); see ImportLegacyRedirectsCommand for why
     // this runs here at startup rather than as a Flyway migration or an admin action
     ImportLegacyRedirectsCommand.importFromCsv();
+
+    // Add any bot signatures this release ships that the database does not have yet; see
+    // UpdateBotUserAgentListCommand for why this runs at startup and how removals are respected
+    UpdateBotUserAgentListCommand.updateFromShippedList(servletContext);
 
     // Preload all the content (@todo change to async)
     List<Content> contentList = ContentRepository.findAll();
