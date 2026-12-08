@@ -20,6 +20,7 @@ import com.simisinc.platform.application.LoadUserCommand;
 import com.simisinc.platform.application.UserCommand;
 import com.simisinc.platform.application.cms.ContentImageSrcsetCommand;
 import com.simisinc.platform.application.cms.ContentVideoEmbedCommand;
+import com.simisinc.platform.application.cms.HostnameCommand;
 import com.simisinc.platform.application.cms.LoadBlogCommand;
 import com.simisinc.platform.application.cms.LoadBlogPostCommand;
 import com.simisinc.platform.domain.model.User;
@@ -218,8 +219,8 @@ public class BlogPostWidget extends GenericWidget {
    *
    * <p>
    * The referrer is treated strictly as untrusted input and is never echoed. It is used only to
-   * answer "which listing page", and only when it is same-host and its path is exactly this blog's
-   * listing. The returned URL is then rebuilt from the trusted blog link plus values that have each
+   * answer "which listing page", and only when it names this site and its path is exactly this
+   * blog's listing. The returned URL is then rebuilt from the trusted blog link plus values that have each
    * been validated -- an integer page, and sort names matched against a conservative pattern -- so
    * nothing from the header can reach the markup verbatim.
    * </p>
@@ -248,9 +249,12 @@ public class BlogPostWidget extends GenericWidget {
     if (!blogLink.equals(uri.getPath())) {
       return blogLink;
     }
-    // A same-origin navigation reports the host we are serving; anything else is not a reader
-    // arriving from this listing and must not steer where the button goes.
-    if (uri.getHost() != null && serverName != null && !uri.getHost().equalsIgnoreCase(serverName)) {
+    // A same-origin navigation reports this site's host; anything else is not a reader arriving
+    // from this listing and must not steer where the button goes. The request's server name alone
+    // cannot say which host that is: behind a proxy it is the origin's, which no browser reports,
+    // so the button went back to page 1 for every reader. HostnameCommand.isThisSite also accepts
+    // the host site.url names.
+    if (uri.getHost() != null && serverName != null && !HostnameCommand.isThisSite(uri.getHost(), serverName)) {
       return blogLink;
     }
     String page = null;
