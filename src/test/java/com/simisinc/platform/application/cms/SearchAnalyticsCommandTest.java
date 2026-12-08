@@ -29,6 +29,7 @@ import org.mockito.MockedStatic;
 
 import com.simisinc.platform.WidgetBase;
 import com.simisinc.platform.application.DoNotTrackCommand;
+import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.domain.model.cms.SearchAnalytics;
 import com.simisinc.platform.infrastructure.persistence.cms.SearchAnalyticsRepository;
 
@@ -199,7 +200,71 @@ class SearchAnalyticsCommandTest extends WidgetBase {
     when(request.getServerName()).thenReturn("example.com");
     when(request.getHeader("Referer")).thenReturn("https://evil.example.net/attacker/path");
 
-    assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn(null);
+
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+    }
+  }
+
+  @Test
+  void resolveOriginatingPathAcceptsThePublicHostWhenTheServerNameIsTheOrigins() {
+    // The regression this guards: behind a proxy that forwards a fixed origin host, the server name
+    // is the origin's and no browser ever reports it. Every referer was rejected as off-site, so
+    // both top-pages reports went back to naming only the results page.
+    when(request.getServerName()).thenReturn("origin.example.org");
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn("https://www.example.com");
+
+      when(request.getHeader("Referer")).thenReturn("https://www.example.com/solutions");
+      assertEquals("/solutions", SearchAnalyticsCommand.resolveOriginatingPath(request));
+
+      // Still only the path, never the previous search terms
+      when(request.getHeader("Referer")).thenReturn("https://www.example.com/search?query=someones+private+term");
+      assertEquals("/search", SearchAnalyticsCommand.resolveOriginatingPath(request));
+    }
+  }
+
+  @Test
+  void resolveOriginatingPathStillIgnoresAnOffSiteRefererBehindAProxy() {
+    // Accepting the public host must not open the door to anyone else's.
+    when(request.getServerName()).thenReturn("origin.example.org");
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn("https://www.example.com");
+
+      when(request.getHeader("Referer")).thenReturn("https://evil.example.net/attacker/path");
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+
+      // A host that merely begins or ends with the site's name is still someone else's
+      when(request.getHeader("Referer")).thenReturn("https://www.example.com.evil.example.net/attacker/path");
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+
+      when(request.getHeader("Referer")).thenReturn("https://notexample.com/attacker/path");
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+
+      // Nor is a neighboring host this site unless site.url names it
+      when(request.getHeader("Referer")).thenReturn("https://example.com/solutions");
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+    }
+  }
+
+  @Test
+  void resolveOriginatingPathWithNoSiteUrlGoesByTheServerNameAlone() {
+    // A freshly installed site has no site.url yet, so the host the request arrived on is all there
+    // is to go by -- exactly what the check did before it learned about site.url.
+    when(request.getServerName()).thenReturn("example.com");
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn("");
+
+      when(request.getHeader("Referer")).thenReturn("https://example.com/solutions");
+      assertEquals("/solutions", SearchAnalyticsCommand.resolveOriginatingPath(request));
+
+      when(request.getHeader("Referer")).thenReturn("https://www.example.com/solutions");
+      assertEquals("/example/path", SearchAnalyticsCommand.resolveOriginatingPath(request));
+    }
   }
 
   @Test
