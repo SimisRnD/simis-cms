@@ -28,9 +28,12 @@
 </c:if>
 <%@include file="../page_messages.jspf" %>
 <c:if test="${!empty optionsList}">
-  <ul class="tabs" id="tabs${widgetContext.uniqueId}">
+  <%-- The link for the range on screen carries aria-current, and the list a role and a name:
+       see site-stats-table.jsp, which has the same switch, for why. --%>
+  <ul class="tabs" id="tabs${widgetContext.uniqueId}" role="list" aria-label="Date range<c:if test="${!empty title}"> for <c:out value="${title}"/></c:if>">
     <c:forEach items="${optionsList}" var="option" varStatus="status">
-      <li id="val<c:out value="${option.value}"/>-${widgetContext.uniqueId}" class="tabs-title<c:if test="${(empty currentValue and status.first) or option.value eq currentValue}"> is-active</c:if>"><a href="#" class="js-updateStats${widgetContext.uniqueId}" data-value="<c:out value="${option.value}"/>"><c:out value="${option.key}"/></a></li>
+      <c:set var="isSelected" value="${(empty currentValue and status.first) or option.value eq currentValue}"/>
+      <li id="val<c:out value="${option.value}"/>-${widgetContext.uniqueId}" class="tabs-title<c:if test="${isSelected}"> is-active</c:if>"><a href="#" class="js-updateStats${widgetContext.uniqueId}" data-value="<c:out value="${option.value}"/>"<c:if test="${isSelected}"> aria-current="true"</c:if>><c:out value="${option.key}"/></a></li>
     </c:forEach>
   </ul>
 </c:if>
@@ -142,9 +145,19 @@
         chart.update();
         renderScreenReaderTable(data);
         // Highlight only once the new data is actually rendered -- moving it on click instead would
-        // leave a failed request showing a tab that disagrees with the chart under it
+        // leave a failed request showing a tab that disagrees with the chart under it. aria-current
+        // moves in the same step, so the range a screen reader calls current is the highlighted one.
         tabs.querySelectorAll("li").forEach(function (li) {
-          li.classList.toggle("is-active", li.id === 'val' + value + '-${widgetContext.uniqueId}');
+          var selected = li.id === 'val' + value + '-${widgetContext.uniqueId}';
+          li.classList.toggle("is-active", selected);
+          var link = li.querySelector("a");
+          if (link) {
+            if (selected) {
+              link.setAttribute("aria-current", "true");
+            } else {
+              link.removeAttribute("aria-current");
+            }
+          }
         });
       });
     }

@@ -26,9 +26,12 @@
 </c:if>
 <%@include file="../page_messages.jspf" %>
 <c:if test="${!empty optionsList}">
-  <ul class="tabs" id="tabs${widgetContext.uniqueId}">
+  <%-- The link for the range on screen carries aria-current, and the list a role and a name:
+       see site-stats-table.jsp, which has the same switch, for why. --%>
+  <ul class="tabs" id="tabs${widgetContext.uniqueId}" role="list" aria-label="Date range<c:if test="${!empty title}"> for <c:out value="${title}"/></c:if>">
     <c:forEach items="${optionsList}" var="option" varStatus="status">
-      <li id="val<c:out value="${option.value}"/>-${widgetContext.uniqueId}" class="tabs-title<c:if test="${(empty currentValue and status.first) or option.value eq currentValue}"> is-active</c:if>"><a href="#" class="js-updateStats${widgetContext.uniqueId}" data-value="<c:out value="${option.value}"/>"><c:out value="${option.key}"/></a></li>
+      <c:set var="isSelected" value="${(empty currentValue and status.first) or option.value eq currentValue}"/>
+      <li id="val<c:out value="${option.value}"/>-${widgetContext.uniqueId}" class="tabs-title<c:if test="${isSelected}"> is-active</c:if>"><a href="#" class="js-updateStats${widgetContext.uniqueId}" data-value="<c:out value="${option.value}"/>"<c:if test="${isSelected}"> aria-current="true"</c:if>><c:out value="${option.key}"/></a></li>
     </c:forEach>
   </ul>
 </c:if>
@@ -117,6 +120,17 @@
       } else {
         if (li.matches('.is-active')) {
           li.className = li.className.replace(/\s*\bis-active\b/, "");
+        }
+      }
+      // aria-current follows the highlight. It is read back from the class just set, rather than
+      // worked out a second time, so the range a screen reader calls current cannot differ from the
+      // one that is highlighted.
+      var link = li.querySelector('a');
+      if (link) {
+        if (li.matches('.is-active')) {
+          link.setAttribute('aria-current', 'true');
+        } else {
+          link.removeAttribute('aria-current');
         }
       }
     });
