@@ -16,15 +16,13 @@
 
 package com.simisinc.platform.presentation.widgets.cms;
 
-import com.simisinc.platform.application.DoNotTrackCommand;
 import com.simisinc.platform.application.IpAddressCommand;
-
+import com.simisinc.platform.application.cms.SearchAnalyticsCommand;
 import com.simisinc.platform.domain.model.cms.WebSearch;
 import com.simisinc.platform.infrastructure.persistence.cms.WebSearchRepository;
 import com.simisinc.platform.presentation.controller.RequestConstants;
 import com.simisinc.platform.presentation.controller.WidgetContext;
 import com.simisinc.platform.presentation.widgets.GenericWidget;
-import org.apache.commons.lang3.StringUtils;
 
 /**
  * Displays what the user searched for
@@ -49,13 +47,11 @@ public class SearchInfoWidget extends GenericWidget {
     String query = context.getParameter("query");
     context.getRequest().setAttribute("query", query);
 
-    // Track the search terms, unless the visitor asked not to be tracked (DNT / GPC). The row holds
-    // the query, the ip and the session id; SearchAnalyticsCommand.record already skips such a
-    // request and WebRequestFilter saves no session for it, so this was the one record still kept.
-    if (StringUtils.isNotBlank(query) &&
-        (!context.getUserSession().isLoggedIn() || !(context.hasRole("admin") || context.hasRole("content-manager")))
-        && !DoNotTrackCommand.isDoNotTrack(context.getRequest().getHeader("DNT"),
-            context.getRequest().getHeader("Sec-GPC"))) {
+    // Track the search terms when the search is a visitor's own. SearchAnalyticsCommand.shouldRecord
+    // is the one answer to that for both search tables: not an editor's, not from a visitor who
+    // asked not to be tracked (the row holds the query, the ip and the session id), not from a
+    // listed bot, and made from a page of this site.
+    if (SearchAnalyticsCommand.shouldRecord(context, query)) {
       WebSearch webSearch = new WebSearch();
       webSearch.setPagePath(pagePath);
       webSearch.setQuery(query);

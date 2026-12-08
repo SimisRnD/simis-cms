@@ -1316,7 +1316,8 @@
   <p><strong>Top Search Terms</strong> counts page views that included a search query, logged once per page render regardless of what (if anything) was found.</p>
   <p><strong>Zero-Result</strong> and <strong>Trending</strong> search terms count actual search executions across six content types (pages, content, blog, wiki, items, calendar), each with its own real result count. A single visitor search can produce multiple rows here -- one per content type searched.</p>
   <p><strong>High-Value Search Terms</strong> is different from the rest of this page: instead of surfacing whatever visitors happen to search for, it tracks a fixed watchlist of terms configured below and confirms they're being found (result count &gt; 0), rather than failing.</p>
-  <p>The reports further down break those same search executions down by content type, originating page, and near-miss (low-but-nonzero) result counts, to help narrow down where to focus. Like the tiles above, these are a floor, not a full census -- searches from logged-in staff and DNT/GPC-opted-out visitors aren't recorded at all.</p>
+  <p>The reports further down break those same search executions down by content type, originating page, and near-miss (low-but-nonzero) result counts, to help narrow down where to focus. Like the tiles above, these are a floor, not a full census -- searches from logged-in staff, DNT/GPC-opted-out visitors and listed bots aren't recorded at all.</p>
+  <p>A search is also left out when it didn't come from a page on this site, which is how a crawler or a script requesting the search address directly arrives. "This site" is the address in the <strong>Site URL</strong> setting, so if these reports go quiet, check that it matches the address visitors use.</p>
 </div>]]></html>
         </widget>
       </column>

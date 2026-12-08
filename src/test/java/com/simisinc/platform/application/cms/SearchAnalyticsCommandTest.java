@@ -23,6 +23,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -38,6 +42,30 @@ import com.simisinc.platform.infrastructure.persistence.cms.SearchAnalyticsRepos
  * @created 7/29/2026
  */
 class SearchAnalyticsCommandTest extends WidgetBase {
+
+  private static final String A_BROWSER =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+  private MockedStatic<LoadBotUserAgentListCommand> botList;
+
+  /**
+   * Every test starts from a visitor's own search: a browser that is not a listed bot, refining a
+   * search on the results page of this site. Each test then changes the one thing it is about.
+   */
+  @BeforeEach
+  void aVisitorSearchingFromAPageOfThisSite() {
+    when(request.getHeader("User-Agent")).thenReturn(A_BROWSER);
+    when(request.getServerName()).thenReturn("example.com");
+    when(request.getHeader("Referer")).thenReturn("https://example.com/example/path");
+    botList = mockStatic(LoadBotUserAgentListCommand.class);
+    botList.when(LoadBotUserAgentListCommand::retrieveCachedUserAgentList)
+        .thenReturn(List.of("Googlebot", "python-requests"));
+  }
+
+  @AfterEach
+  void releaseTheBotList() {
+    botList.close();
+  }
 
   @Test
   void recordSavesANormalizedEvent() {
@@ -110,6 +138,98 @@ class SearchAnalyticsCommandTest extends WidgetBase {
       SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
 
       repository.verify(() -> SearchAnalyticsRepository.save(any()), never());
+    }
+  }
+
+  @Test
+  void recordSkipsAListedBot() {
+    try (MockedStatic<SearchAnalyticsRepository> repository = mockStatic(SearchAnalyticsRepository.class);
+        MockedStatic<DoNotTrackCommand> dnt = mockStatic(DoNotTrackCommand.class)) {
+      dnt.when(() -> DoNotTrackCommand.isDoNotTrack(any(), any())).thenReturn(false);
+
+      when(request.getHeader("User-Agent"))
+          .thenReturn("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)");
+      SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+
+      when(request.getHeader("User-Agent")).thenReturn("python-requests/2.32.3");
+      SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+
+      repository.verify(() -> SearchAnalyticsRepository.save(any()), never());
+    }
+  }
+
+  @Test
+  void recordSkipsARequestThatNamesNoBrowserAtAll() {
+    // Session, page hit and download tracking all read a missing user agent as a bot
+    try (MockedStatic<SearchAnalyticsRepository> repository = mockStatic(SearchAnalyticsRepository.class);
+        MockedStatic<DoNotTrackCommand> dnt = mockStatic(DoNotTrackCommand.class)) {
+      dnt.when(() -> DoNotTrackCommand.isDoNotTrack(any(), any())).thenReturn(false);
+
+      when(request.getHeader("User-Agent")).thenReturn(null);
+      SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+
+      when(request.getHeader("User-Agent")).thenReturn("  ");
+      SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+
+      repository.verify(() -> SearchAnalyticsRepository.save(any()), never());
+    }
+  }
+
+  @Test
+  void recordSkipsASearchThatDidNotComeFromAPageOfThisSite() {
+    // The search box is a form on the site's own pages, so a visitor's search arrives with a
+    // Referer naming this site. A request made straight at the search address has none, or
+    // another site's -- a crawler revisiting a URL, a script trying values.
+    try (MockedStatic<SearchAnalyticsRepository> repository = mockStatic(SearchAnalyticsRepository.class);
+        MockedStatic<DoNotTrackCommand> dnt = mockStatic(DoNotTrackCommand.class);
+        MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      dnt.when(() -> DoNotTrackCommand.isDoNotTrack(any(), any())).thenReturn(false);
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn(null);
+
+      for (String referer : new String[] {null, "", "   ", "https://search.example.net/results?q=widgets",
+          "https://example.com.evil.example.net/search", "http://  not a uri", "/search"}) {
+        when(request.getHeader("Referer")).thenReturn(referer);
+        SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+      }
+
+      repository.verify(() -> SearchAnalyticsRepository.save(any()), never());
+    }
+  }
+
+  @Test
+  void recordKeepsASearchFromThisSiteWhenTheServerNameIsTheOrigins() {
+    // Behind a proxy that forwards a fixed origin host, "this site" is the host site.url names.
+    // Without that, every visitor's search would look off-site and nothing would be recorded.
+    when(request.getServerName()).thenReturn("origin.example.org");
+    when(request.getHeader("Referer")).thenReturn("https://www.example.com/solutions");
+
+    try (MockedStatic<SearchAnalyticsRepository> repository = mockStatic(SearchAnalyticsRepository.class);
+        MockedStatic<DoNotTrackCommand> dnt = mockStatic(DoNotTrackCommand.class);
+        MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      dnt.when(() -> DoNotTrackCommand.isDoNotTrack(any(), any())).thenReturn(false);
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn("https://www.example.com");
+
+      SearchAnalyticsCommand.record(widgetContext, "widgets", "pages", 3);
+
+      ArgumentCaptor<SearchAnalytics> captor = ArgumentCaptor.forClass(SearchAnalytics.class);
+      repository.verify(() -> SearchAnalyticsRepository.save(captor.capture()));
+      assertEqualsAll(captor.getValue(), "widgets", "pages", 3, "/solutions");
+    }
+  }
+
+  @Test
+  void recordKeepsANumberTypedIntoTheSearchBox() {
+    // Nothing is decided from what a term looks like. A year or a part number is a real search
+    // when a visitor typed it, and it is who sent it, not its shape, that keeps the rest out.
+    try (MockedStatic<SearchAnalyticsRepository> repository = mockStatic(SearchAnalyticsRepository.class);
+        MockedStatic<DoNotTrackCommand> dnt = mockStatic(DoNotTrackCommand.class)) {
+      dnt.when(() -> DoNotTrackCommand.isDoNotTrack(any(), any())).thenReturn(false);
+
+      SearchAnalyticsCommand.record(widgetContext, "2025", "pages", 0);
+
+      ArgumentCaptor<SearchAnalytics> captor = ArgumentCaptor.forClass(SearchAnalytics.class);
+      repository.verify(() -> SearchAnalyticsRepository.save(captor.capture()));
+      assertEqualsAll(captor.getValue(), "2025", "pages", 0, "/example/path");
     }
   }
 
