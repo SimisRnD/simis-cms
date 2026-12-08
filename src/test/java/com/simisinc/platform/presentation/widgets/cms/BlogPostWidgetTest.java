@@ -18,6 +18,7 @@ package com.simisinc.platform.presentation.widgets.cms;
 
 import com.simisinc.platform.WidgetBase;
 import com.simisinc.platform.application.LoadUserCommand;
+import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.application.cms.LoadBlogCommand;
 import com.simisinc.platform.application.cms.LoadBlogPostCommand;
 import com.simisinc.platform.domain.model.User;
@@ -206,7 +207,15 @@ class BlogPostWidgetTest extends WidgetBase {
   }
 
   private static String backTo(String referer) {
-    return BlogPostWidget.buildBackToListUrl("/news", referer, "example.com");
+    return backTo(referer, "example.com", null);
+  }
+
+  /** The link built for a request that arrived on serverName, on a site whose site.url is siteUrl */
+  private static String backTo(String referer, String serverName, String siteUrl) {
+    try (MockedStatic<LoadSitePropertyCommand> siteProperty = mockStatic(LoadSitePropertyCommand.class)) {
+      siteProperty.when(() -> LoadSitePropertyCommand.loadByName("site.url")).thenReturn(siteUrl);
+      return BlogPostWidget.buildBackToListUrl("/news", referer, serverName);
+    }
   }
 
   @Test
@@ -237,6 +246,41 @@ class BlogPostWidgetTest extends WidgetBase {
     Assertions.assertEquals("/news", backTo("https://www.google.com/news?page=4"));
     Assertions.assertEquals("/news", backTo("https://example.com/blog?page=4"));
     Assertions.assertEquals("/news", backTo("not a url at all"));
+  }
+
+  @Test
+  void backToListKeepsThePageWhenTheServerNameIsTheOrigins() {
+    // The regression this guards: behind a proxy that forwards a fixed origin host, the server name
+    // is the origin's and no browser ever reports it. The listing's own referer was rejected as
+    // another host, so the button returned every reader to page 1.
+    Assertions.assertEquals("/news?page=4",
+        backTo("https://www.example.com/news?page=4", "origin.example.org", "https://www.example.com"));
+    Assertions.assertEquals("/news?page=3&sortBy=title&sortOrder=oldest",
+        backTo("https://www.example.com/news?page=3&sortBy=title&sortOrder=oldest", "origin.example.org",
+            "https://www.example.com"));
+  }
+
+  @Test
+  void anotherSitesListingIsStillIgnoredWhenTheServerNameIsTheOrigins() {
+    // Accepting the public host must not open the door to anyone else's.
+    Assertions.assertEquals("/news",
+        backTo("https://www.google.com/news?page=4", "origin.example.org", "https://www.example.com"));
+    Assertions.assertEquals("/news",
+        backTo("https://www.example.com.evil.example.net/news?page=4", "origin.example.org",
+            "https://www.example.com"));
+    // nor is a neighboring host this site unless site.url names it
+    Assertions.assertEquals("/news",
+        backTo("https://example.com/news?page=4", "origin.example.org", "https://www.example.com"));
+    // and what does come from this site is still validated, not echoed
+    Assertions.assertEquals("/news?page=4",
+        backTo("https://www.example.com/news?page=4&sortBy=title%27&sortOrder=oldest", "origin.example.org",
+            "https://www.example.com"));
+  }
+
+  @Test
+  void withNoSiteUrlTheServerNameAloneDecides() {
+    Assertions.assertEquals("/news?page=4", backTo("https://example.com/news?page=4", "example.com", ""));
+    Assertions.assertEquals("/news", backTo("https://www.example.com/news?page=4", "example.com", ""));
   }
 
   @Test
