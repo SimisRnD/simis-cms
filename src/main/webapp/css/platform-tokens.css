@@ -1329,7 +1329,13 @@ textarea::placeholder {
   background-color: var(--sc-surface-sunken);
 }
 
-:root[data-theme="dark"] .tabs-title > a[aria-selected="true"] {
+/* A selected tab is marked in one of two ways. Foundation's own tabs set aria-selected on the
+   link. The range switches on the admin statistics panels set is-active on the list item and
+   nothing on the link, so only the two rules above matched them and a selected tab was
+   painted exactly like the others: in dark mode nothing showed which range was on screen.
+   Both markings are matched here. The same pair is repeated in the auto block below. */
+:root[data-theme="dark"] .tabs-title > a[aria-selected="true"],
+:root[data-theme="dark"] .tabs-title.is-active > a {
   background-color: var(--sc-surface-sunken);
   color: var(--sc-text);
 }
@@ -1590,7 +1596,8 @@ textarea::placeholder {
     background-color: var(--sc-surface-sunken);
   }
 
-  :root[data-theme="auto"] .tabs-title > a[aria-selected="true"] {
+  :root[data-theme="auto"] .tabs-title > a[aria-selected="true"],
+  :root[data-theme="auto"] .tabs-title.is-active > a {
     background-color: var(--sc-surface-sunken);
     color: var(--sc-text);
   }
