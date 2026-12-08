@@ -21,6 +21,7 @@ import com.simisinc.platform.domain.model.BotUserAgent;
 import com.simisinc.platform.domain.model.Session;
 import com.simisinc.platform.domain.model.Visitor;
 import com.simisinc.platform.domain.model.dashboard.BotIdentityStats;
+import com.simisinc.platform.domain.model.dashboard.LocationStats;
 import com.simisinc.platform.domain.model.dashboard.StatisticsData;
 import com.simisinc.platform.infrastructure.database.*;
 import com.simisinc.platform.presentation.controller.UserSession;
@@ -36,6 +37,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -97,6 +99,76 @@ public class SessionRepository {
         data.setLatitude(rs.getDouble("latitude"));
         data.setLongitude(rs.getDouble("longitude"));
         records.add(data);
+      }
+    } catch (SQLException se) {
+      LOG.error("SQLException: " + se.getMessage());
+    }
+    return records;
+  }
+
+  /**
+   * Every country with at least one non-bot visit in the window, most visits first (ties in name
+   * order). Backs the Top Countries table and the country map on the Site Analytics page.
+   *
+   * <p>Does not filter on is_anonymous, for the reason given on {@link #findTopCountriesByCount}:
+   * country is recorded for every visit, signed in or not, and nearly every visit is recorded
+   * before anyone signs in. Visits with no resolved country are left out, since they cannot be
+   * attributed to one.
+   */
+  public static List<LocationStats> findCountryVisits(int intervalValue, char intervalType) {
+    // intervalValue is an int and the unit comes from a fixed list, so neither can carry SQL
+    String SQL_QUERY =
+        "SELECT country_iso, country, COUNT(*) AS session_count " +
+            "FROM sessions " +
+            "WHERE created > NOW() - INTERVAL '" + intervalValue + " " + DB.intervalUnit(intervalType) + "' " +
+            "AND is_bot = false " +
+            "AND country IS NOT NULL " +
+            "GROUP BY country_iso, country " +
+            "ORDER BY session_count DESC, country";
+    List<LocationStats> records = null;
+    try (Connection connection = DB.getConnection();
+         PreparedStatement pst = connection.prepareStatement(SQL_QUERY);
+         ResultSet rs = pst.executeQuery()) {
+      records = new ArrayList<>();
+      while (rs.next()) {
+        records.add(new LocationStats(rs.getString("country"), rs.getString("country_iso"), rs.getLong("session_count")));
+      }
+    } catch (SQLException se) {
+      LOG.error("SQLException: " + se.getMessage());
+    }
+    return records;
+  }
+
+  /**
+   * Every region (state, province) of one country with at least one non-bot visit in the window,
+   * most visits first. The region is recorded for every visit, like the country; only city, postal
+   * code and coordinates are limited to signed-in visitors. Visits from the country with no
+   * resolved region are left out.
+   *
+   * @param countryIso the ISO 3166-1 alpha-2 code of the country, for example US
+   */
+  public static List<LocationStats> findRegionVisits(String countryIso, int intervalValue, char intervalType) {
+    if (StringUtils.isBlank(countryIso)) {
+      return new ArrayList<>();
+    }
+    String SQL_QUERY =
+        "SELECT state_iso, state, COUNT(*) AS session_count " +
+            "FROM sessions " +
+            "WHERE created > NOW() - INTERVAL '" + intervalValue + " " + DB.intervalUnit(intervalType) + "' " +
+            "AND is_bot = false " +
+            "AND country_iso = ? " +
+            "AND state IS NOT NULL " +
+            "GROUP BY state_iso, state " +
+            "ORDER BY session_count DESC, state";
+    List<LocationStats> records = null;
+    try (Connection connection = DB.getConnection();
+         PreparedStatement pst = connection.prepareStatement(SQL_QUERY)) {
+      pst.setString(1, countryIso.trim().toUpperCase(Locale.ROOT));
+      try (ResultSet rs = pst.executeQuery()) {
+        records = new ArrayList<>();
+        while (rs.next()) {
+          records.add(new LocationStats(rs.getString("state"), rs.getString("state_iso"), rs.getLong("session_count")));
+        }
       }
     } catch (SQLException se) {
       LOG.error("SQLException: " + se.getMessage());
@@ -465,6 +537,9 @@ public class SessionRepository {
         .add("postal_code", record.getPostalCode())
         .add("timezone", record.getTimezone())
         .add("is_bot", record.getIsBot())
+        // Written explicitly: the column defaults to false, so leaving it out recorded every
+        // visitor as signed in, whatever SaveSessionCommand had worked out
+        .add("is_anonymous", record.getIsAnonymous())
         .addIfExists("latitude", record.getLatitude(), 0)
         .addIfExists("longitude", record.getLongitude(), 0)
         .addIfExists("metro_code", record.getMetroCode(), -1)
