@@ -16,6 +16,7 @@
 
 package com.simisinc.platform.presentation.widgets.cms;
 
+import com.simisinc.platform.application.DoNotTrackCommand;
 import com.simisinc.platform.application.IpAddressCommand;
 
 import com.simisinc.platform.domain.model.cms.WebSearch;
@@ -48,9 +49,13 @@ public class SearchInfoWidget extends GenericWidget {
     String query = context.getParameter("query");
     context.getRequest().setAttribute("query", query);
 
-    // Track the search terms
+    // Track the search terms, unless the visitor asked not to be tracked (DNT / GPC). The row holds
+    // the query, the ip and the session id; SearchAnalyticsCommand.record already skips such a
+    // request and WebRequestFilter saves no session for it, so this was the one record still kept.
     if (StringUtils.isNotBlank(query) &&
-        (!context.getUserSession().isLoggedIn() || !(context.hasRole("admin") || context.hasRole("content-manager")))) {
+        (!context.getUserSession().isLoggedIn() || !(context.hasRole("admin") || context.hasRole("content-manager")))
+        && !DoNotTrackCommand.isDoNotTrack(context.getRequest().getHeader("DNT"),
+            context.getRequest().getHeader("Sec-GPC"))) {
       WebSearch webSearch = new WebSearch();
       webSearch.setPagePath(pagePath);
       webSearch.setQuery(query);
