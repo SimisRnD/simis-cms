@@ -674,8 +674,17 @@ body.admin-console {
 body.admin-console a:not(.button) {
   color: var(--sc-link);
 }
-body.admin-console a:not(.button):hover,
-body.admin-console a:not(.button):focus {
+/* Tab links are left out of the hover and focus ink. A tab strip paints its own states (see
+   Content Tabs below): a hovered tab is body ink on gray, and a focused or selected tab is
+   inverse ink on the primary fill. This rule outranked every one of them, 0-3-2 against 0-3-1,
+   so a hovered or focused tab kept its own background and took the link-hover ink. On the
+   primary fill that is 1.55:1, and a tab is focused by the click that selects it, so the label
+   that could not be read was the one just chosen. :where() adds nothing to this rule's
+   specificity, so it ranks against everything else in the console exactly as it did before. A
+   browser that does not understand the selector drops this rule alone, and a link then keeps
+   its resting ink when pointed at, which is still readable. */
+body.admin-console a:not(.button):not(:where(.tabs-title > a)):hover,
+body.admin-console a:not(.button):not(:where(.tabs-title > a)):focus {
   color: var(--sc-link-hover);
 }
 .admin-web-content .platform-body {
