@@ -47,6 +47,12 @@ import com.microsoft.playwright.options.ColorScheme;
  * focus when it is chosen, so the label that could not be read was the one just selected, on
  * every range switch (7, 30 and 90 days) and every other tab strip in the console.
  *
+ * <p><b>A second defect, in the dark theme.</b> The range switches on the admin statistics
+ * panels mark the selected tab with {@code is-active} on the list item. The dark layer painted a
+ * selected tab only where the link carried {@code aria-selected}, as Foundation's own tabs do, so
+ * in the dark and auto themes a selected range switch was painted exactly like the others and
+ * nothing showed which range was on screen.
+ *
  * <p><b>Why a browser.</b> Nothing was wrong with either rule's colors. The failure was which
  * rule won, and that is decided by specificity and load order across three stylesheets. Reading
  * the declarations cannot settle it; running the cascade can. See
@@ -151,6 +157,31 @@ class RenderedAdminTabContrastTest {
     assertEveryStateClearsTheFloor(tab);
   }
 
+  /** The control for the two checks below: the light theme has always marked the selected tab. */
+  @Test
+  void inTheLightAdminConsoleTheSelectedTabIsMarked() {
+    assertSelectedTabIsMarked(measure("light", ColorScheme.LIGHT, ADMIN_CONSOLE));
+  }
+
+  /**
+   * The dark layer repaints every tab, and it painted the selected one only where the link
+   * carried aria-selected. A tab marked with is-active alone came out like its neighbors.
+   */
+  @Test
+  void inTheDarkAdminConsoleTheSelectedTabIsMarked() {
+    Map<String, Reading> tab = measure("dark", ColorScheme.LIGHT, ADMIN_CONSOLE);
+    assertSelectedTabIsMarked(tab);
+    assertSelectedInkNeverChanges(tab);
+  }
+
+  /** The auto block is a second copy of the dark rules, so it is measured on its own. */
+  @Test
+  void inTheAutoAdminConsoleOnADarkSystemTheSelectedTabIsMarked() {
+    Map<String, Reading> tab = measure("auto", ColorScheme.DARK, ADMIN_CONSOLE);
+    assertSelectedTabIsMarked(tab);
+    assertSelectedInkNeverChanges(tab);
+  }
+
   /**
    * The fix takes tab links out of the console's hover and focus rule for links. Every other
    * link has to stay in it: if the selector were mistyped, or dropped by the browser, this is the
@@ -178,6 +209,19 @@ class RenderedAdminTabContrastTest {
   private static void assertEveryStateClearsTheFloor(Map<String, Reading> tab) {
     tab.forEach((state, reading) -> assertTrue(reading.ratio() >= TEXT_FLOOR,
         "the label of a tab (" + state + ") is below SC 1.4.3: " + reading.describe()));
+  }
+
+  /**
+   * At rest, the selected tab must not be painted like the tab beside it. Which of the two colors
+   * differs is the palette's business; that the pair differs is what tells a user which tab is
+   * selected.
+   */
+  private static void assertSelectedTabIsMarked(Map<String, Reading> tab) {
+    Reading selected = tab.get("selected, at rest");
+    Reading other = tab.get("other, at rest");
+    assertTrue(!(selected.fgHex().equals(other.fgHex()) && selected.bgHex().equals(other.bgHex())),
+        "the selected tab is painted exactly like an unselected one (" + selected.describe()
+            + "), so nothing shows which tab is selected");
   }
 
   /**
