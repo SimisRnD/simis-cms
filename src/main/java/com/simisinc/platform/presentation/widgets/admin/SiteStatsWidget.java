@@ -17,12 +17,14 @@
 package com.simisinc.platform.presentation.widgets.admin;
 
 import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
+import com.simisinc.platform.application.admin.LocationStatsCommand;
 import com.simisinc.platform.application.cms.ContentReviewCommand;
 import com.simisinc.platform.application.cms.FunnelEventCommand;
 import com.simisinc.platform.application.maps.FindMapTilesCredentialsCommand;
 import com.simisinc.platform.domain.model.Session;
 import com.simisinc.platform.domain.model.audit.AuditLog;
 import com.simisinc.platform.domain.model.dashboard.BotIdentityStats;
+import com.simisinc.platform.domain.model.dashboard.LocationStats;
 import com.simisinc.platform.domain.model.dashboard.StatisticsData;
 import com.simisinc.platform.domain.model.maps.MapCredentials;
 import com.simisinc.platform.infrastructure.database.DataConstraints;
@@ -80,6 +82,8 @@ public class SiteStatsWidget extends GenericWidget {
   public static String ALERT_CARD_JSP = "/admin/site-stats-alert-card.jsp";
   public static String RECENT_ACTIONS_JSP = "/admin/site-stats-recent-actions.jsp";
   public static String BOT_IDENTITY_TABLE_JSP = "/admin/site-stats-bot-identity-table.jsp";
+  public static String LOCATION_STATS_TABLE_JSP = "/admin/site-stats-location-stats-table.jsp";
+  public static String COUNTRY_MAP_JSP = "/admin/site-stats-country-map.jsp";
 
   public WidgetContext execute(WidgetContext context) {
 
@@ -179,6 +183,25 @@ public class SiteStatsWidget extends GenericWidget {
     // configured default window rather than the one just asked for -- and threw that result away.
     // Every other widget's action() returns the context directly (see WebVitalsWidget)
     return context;
+  }
+
+  /**
+   * Hands a visits-by-place report to its JSP, and under the generic name too so the shared
+   * tab-switcher path (action(), which always reads "statisticsDataList") can serialize it.
+   */
+  private static void setLocationStats(WidgetContext context, List<LocationStats> locationStatsList) {
+    context.getRequest().setAttribute("locationStatsList", locationStatsList);
+    context.getRequest().setAttribute("statisticsDataList", locationStatsList);
+  }
+
+  /** The list as JSON, or an empty array when it cannot be written. */
+  private static String toJson(List<?> list) {
+    try (Jsonb jsonb = JsonbBuilder.create()) {
+      return jsonb.toJson(list);
+    } catch (Exception e) {
+      LOG.error(e);
+      return "[]";
+    }
   }
 
   /**
@@ -410,6 +433,40 @@ public class SiteStatsWidget extends GenericWidget {
       String mapHeight = context.getPreferences().getOrDefault("mapHeight", "290");
       context.getRequest().setAttribute("mapHeight", mapHeight);
       return LOCATIONS_MAP_JSP;
+    } else if ("top-countries".equalsIgnoreCase(report)) {
+      // Ranked by visits with each country's share, where locations-list is one unranked row per
+      // distinct place. Country is recorded for every visit, so this covers every visitor
+      List<LocationStats> locationStatsList = LocationStatsCommand.summarize(
+          SessionRepository.findCountryVisits(intervalValue, intervalType), limit);
+      setLocationStats(context, locationStatsList);
+      context.getRequest().setAttribute("label", context.getPreferences().getOrDefault("label", "Country"));
+      context.getRequest().setAttribute("note", "Share of visits with a known country. Bots are not counted.");
+      return LOCATION_STATS_TABLE_JSP;
+    } else if ("top-regions".equalsIgnoreCase(report)) {
+      // The regions (states, provinces) of one country, named by its two-letter code
+      String countryIso = context.getPreferences().getOrDefault("country", "US");
+      List<LocationStats> locationStatsList = LocationStatsCommand.summarize(
+          SessionRepository.findRegionVisits(countryIso, intervalValue, intervalType), limit);
+      setLocationStats(context, locationStatsList);
+      context.getRequest().setAttribute("label", context.getPreferences().getOrDefault("label", "Region"));
+      context.getRequest().setAttribute("note", "Share of visits from this country with a known region. Bots are not counted.");
+      return LOCATION_STATS_TABLE_JSP;
+    } else if ("country-map".equalsIgnoreCase(report)) {
+      // One marker per country, sized by visits. locations-map plots a pin per visitor from stored
+      // coordinates, which are kept only for signed-in visitors; this needs none, because each
+      // country's marker sits on a fixed point that comes from a lookup table
+      MapCredentials mapCredentials = FindMapTilesCredentialsCommand.getCredentials();
+      if (mapCredentials == null) {
+        LOG.debug("Skipping - map service not defined");
+        return null;
+      }
+      context.getRequest().setAttribute("mapCredentials", mapCredentials);
+      // No cut-off: every country is plotted, and each share is of all the visits in the window
+      List<LocationStats> locationStatsList = LocationStatsCommand.withCoordinates(
+          LocationStatsCommand.summarize(SessionRepository.findCountryVisits(intervalValue, intervalType), 0));
+      setLocationStats(context, locationStatsList);
+      context.getRequest().setAttribute("locationStatsJson", toJson(locationStatsList));
+      return COUNTRY_MAP_JSP;
     } else if ("referrals".equalsIgnoreCase(report)) {
       List<StatisticsData> statisticsDataList = SessionRepository.findTopReferrals(intervalValue, intervalType, limit);
       context.getRequest().setAttribute("statisticsDataList", statisticsDataList);

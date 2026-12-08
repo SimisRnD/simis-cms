@@ -44,6 +44,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
 import com.simisinc.platform.domain.model.dashboard.BotIdentityStats;
+import com.simisinc.platform.domain.model.dashboard.LocationStats;
 import com.simisinc.platform.domain.model.dashboard.StatisticsData;
 import com.simisinc.platform.infrastructure.database.DB;
 import com.simisinc.platform.domain.model.Session;
@@ -519,6 +520,168 @@ class SessionRepositoryTest {
     assertEquals(0, SessionRepository.countByAppId(0L));
   }
 
+  // --- findCountryVisits() and findRegionVisits() -- the Top Countries and Top Regions tables and
+  // the country map on the Site Analytics page ---
+
+  @Test
+  void findCountryVisitsRanksCountriesByVisitsMostFirst() {
+    seedVisit("CA", "Canada", "ON", "Ontario", false, true, now());
+    seedVisit("US", "United States", "VA", "Virginia", false, true, now());
+    seedVisit("US", "United States", "TX", "Texas", false, true, now());
+    seedVisit("US", "United States", null, null, false, true, now());
+    seedVisit("FR", "France", null, null, false, true, now());
+    seedVisit("FR", "France", null, null, false, true, now());
+
+    List<LocationStats> results = SessionRepository.findCountryVisits(30, 'd');
+
+    assertEquals(3, results.size());
+    assertEquals("United States", results.get(0).getLabel());
+    assertEquals("US", results.get(0).getCode());
+    assertEquals(3, results.get(0).getSessionCount());
+    assertEquals("France", results.get(1).getLabel());
+    assertEquals(2, results.get(1).getSessionCount());
+    assertEquals("Canada", results.get(2).getLabel());
+  }
+
+  @Test
+  void findCountryVisitsBreaksTiesInNameOrder() {
+    seedVisit("FR", "France", null, null, false, true, now());
+    seedVisit("CA", "Canada", null, null, false, true, now());
+
+    List<LocationStats> results = SessionRepository.findCountryVisits(30, 'd');
+
+    assertEquals("Canada", results.get(0).getLabel());
+    assertEquals("France", results.get(1).getLabel());
+  }
+
+  @Test
+  void findCountryVisitsCountsAnonymousAndSignedInVisitorsAlike() {
+    // Country is recorded for every visit. Counting only is_anonymous = false, as the report this
+    // replaced did, would count almost nobody: a visit is recorded before anyone signs in.
+    seedVisit("US", "United States", null, null, false, true, now());
+    seedVisit("US", "United States", null, null, false, false, now());
+
+    List<LocationStats> results = SessionRepository.findCountryVisits(30, 'd');
+
+    assertEquals(1, results.size());
+    assertEquals(2, results.get(0).getSessionCount());
+  }
+
+  @Test
+  void findCountryVisitsLeavesOutBotsAndVisitsWithNoCountry() {
+    seedVisit("US", "United States", null, null, false, true, now());
+    seedVisit("US", "United States", null, null, true, true, now());
+    seedVisit(null, null, null, null, false, true, now());
+
+    List<LocationStats> results = SessionRepository.findCountryVisits(30, 'd');
+
+    assertEquals(1, results.size());
+    assertEquals(1, results.get(0).getSessionCount());
+  }
+
+  @Test
+  void findCountryVisitsLeavesOutVisitsBeforeTheWindow() {
+    seedVisit("US", "United States", null, null, false, true, now());
+    seedVisit("US", "United States", null, null, false, true, Timestamp.from(Instant.now().minus(Duration.ofDays(10))));
+    seedVisit("FR", "France", null, null, false, true, Timestamp.from(Instant.now().minus(Duration.ofDays(10))));
+
+    List<LocationStats> sevenDays = SessionRepository.findCountryVisits(7, 'd');
+    List<LocationStats> thirtyDays = SessionRepository.findCountryVisits(30, 'd');
+
+    assertEquals(1, sevenDays.size());
+    assertEquals(1, sevenDays.get(0).getSessionCount());
+    assertEquals(2, thirtyDays.size());
+    assertEquals(2, thirtyDays.get(0).getSessionCount());
+  }
+
+  @Test
+  void findCountryVisitsReturnsAnEmptyListWhenThereIsNoData() {
+    assertTrue(SessionRepository.findCountryVisits(30, 'd').isEmpty());
+  }
+
+  @Test
+  void findRegionVisitsRanksTheRegionsOfTheOneCountry() {
+    seedVisit("US", "United States", "VA", "Virginia", false, true, now());
+    seedVisit("US", "United States", "VA", "Virginia", false, true, now());
+    seedVisit("US", "United States", "TX", "Texas", false, true, now());
+    // Another country's region, a visit with no region, and a bot: none belong in the US table
+    seedVisit("CA", "Canada", "ON", "Ontario", false, true, now());
+    seedVisit("US", "United States", null, null, false, true, now());
+    seedVisit("US", "United States", "CA", "California", true, true, now());
+
+    List<LocationStats> results = SessionRepository.findRegionVisits("US", 30, 'd');
+
+    assertEquals(2, results.size());
+    assertEquals("Virginia", results.get(0).getLabel());
+    assertEquals("VA", results.get(0).getCode());
+    assertEquals(2, results.get(0).getSessionCount());
+    assertEquals("Texas", results.get(1).getLabel());
+  }
+
+  @Test
+  void findRegionVisitsAcceptsTheCountryCodeInAnyCase() {
+    seedVisit("US", "United States", "VA", "Virginia", false, true, now());
+
+    assertEquals(1, SessionRepository.findRegionVisits(" us ", 30, 'd').size());
+  }
+
+  @Test
+  void findRegionVisitsReturnsAnEmptyListForABlankCountry() {
+    seedVisit("US", "United States", "VA", "Virginia", false, true, now());
+
+    assertTrue(SessionRepository.findRegionVisits(null, 30, 'd').isEmpty());
+    assertTrue(SessionRepository.findRegionVisits("  ", 30, 'd').isEmpty());
+  }
+
+  // --- add() -- the is_anonymous column ---
+
+  @Test
+  void addRecordsWhetherTheVisitorWasAnonymous() throws SQLException {
+    // The column defaults to false and add() used to leave it out, so every visit was stored as
+    // signed in whatever SaveSessionCommand had set on the record
+    Session anonymous = new Session();
+    anonymous.setSessionId("anonymous-visit");
+    anonymous.setIsAnonymous(true);
+    Session signedIn = new Session();
+    signedIn.setSessionId("signed-in-visit");
+    signedIn.setIsAnonymous(false);
+
+    assertNotNull(SessionRepository.add(anonymous));
+    assertNotNull(SessionRepository.add(signedIn));
+
+    assertTrue(storedIsAnonymous("anonymous-visit"));
+    assertFalse(storedIsAnonymous("signed-in-visit"));
+  }
+
+  private static boolean storedIsAnonymous(String sessionId) throws SQLException {
+    try (Connection connection = DB.getConnection();
+        Statement statement = connection.createStatement();
+        java.sql.ResultSet rs = statement.executeQuery(
+            "SELECT is_anonymous FROM sessions WHERE session_id = '" + sessionId + "'")) {
+      assertTrue(rs.next(), "no row for " + sessionId);
+      return rs.getBoolean("is_anonymous");
+    }
+  }
+
+  private static void seedVisit(String countryIso, String country, String stateIso, String state, boolean isBot,
+      boolean isAnonymous, Timestamp created) {
+    try (Connection connection = DB.getConnection();
+        java.sql.PreparedStatement pst = connection.prepareStatement(
+            "INSERT INTO sessions (country_iso, country, state_iso, state, is_bot, is_anonymous, created) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+      pst.setString(1, countryIso);
+      pst.setString(2, country);
+      pst.setString(3, stateIso);
+      pst.setString(4, state);
+      pst.setBoolean(5, isBot);
+      pst.setBoolean(6, isAnonymous);
+      pst.setTimestamp(7, created);
+      pst.executeUpdate();
+    } catch (SQLException se) {
+      throw new IllegalStateException("Could not seed visit", se);
+    }
+  }
+
   private static void seedSessionWithAppId(long appId) {
     try (Connection connection = DB.getConnection();
         Statement statement = connection.createStatement()) {
@@ -579,14 +742,29 @@ class SessionRepositoryTest {
     try (Connection connection = DB.getConnection();
         Statement statement = connection.createStatement()) {
       statement.execute("DROP TABLE IF EXISTS sessions CASCADE");
+      // The location columns and the rest of what SessionRepository.add() writes follow the real
+      // table (NEW_10000__new_database.sql), including is_anonymous defaulting to false -- the
+      // default is what hid add() leaving the column out.
       statement.execute("CREATE TABLE sessions ("
           + "id BIGSERIAL PRIMARY KEY, "
           + "session_id VARCHAR(255), "
           + "created TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP, "
-          + "country VARCHAR(100), "
+          + "ip_address VARCHAR(200), "
           + "user_agent VARCHAR(255), "
           + "referer VARCHAR(255), "
           + "host VARCHAR(255), "
+          + "continent VARCHAR(20), "
+          + "country_iso VARCHAR(2), "
+          + "country VARCHAR(100), "
+          + "city VARCHAR(100), "
+          + "state_iso VARCHAR(3), "
+          + "state VARCHAR(100), "
+          + "postal_code VARCHAR(50), "
+          + "timezone VARCHAR(50), "
+          + "latitude float, "
+          + "longitude float, "
+          + "metro_code INTEGER, "
+          + "source VARCHAR(50), "
           + "is_bot BOOLEAN DEFAULT false, "
           + "is_anonymous BOOLEAN NOT NULL DEFAULT false, "
           + "app_id BIGINT)");

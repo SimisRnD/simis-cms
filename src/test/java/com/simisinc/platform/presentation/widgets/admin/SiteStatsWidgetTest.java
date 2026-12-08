@@ -25,6 +25,7 @@ import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.application.maps.FindMapTilesCredentialsCommand;
 import com.simisinc.platform.domain.model.Session;
 import com.simisinc.platform.domain.model.dashboard.BotIdentityStats;
+import com.simisinc.platform.domain.model.dashboard.LocationStats;
 import com.simisinc.platform.domain.model.dashboard.StatisticsData;
 import com.simisinc.platform.domain.model.maps.MapCredentials;
 import com.simisinc.platform.infrastructure.persistence.SessionRepository;
@@ -1633,6 +1634,185 @@ class SiteStatsWidgetTest extends WidgetBase {
     Assertions.assertEquals(SiteStatsWidget.BOT_IDENTITY_TABLE_JSP, widgetContext.getJsp());
     Assertions.assertEquals(data, request.getAttribute("botIdentityStatsList"));
     Assertions.assertEquals(data, request.getAttribute("statisticsDataList"));
+  }
+
+  // --- Visits by place: the Top Countries and Top Regions tables and the country map. These
+  // replaced locations-list and locations-map on the Site Analytics page: the list was one
+  // unranked row per distinct place with no counts, and the map plotted stored coordinates, which
+  // are kept only for signed-in visitors and so were almost never there ---
+
+  private static List<LocationStats> visits(Object... labelCodeCount) {
+    List<LocationStats> list = new java.util.ArrayList<>();
+    for (int i = 0; i < labelCodeCount.length; i += 3) {
+      list.add(new LocationStats((String) labelCodeCount[i], (String) labelCodeCount[i + 1],
+          ((Number) labelCodeCount[i + 2]).longValue()));
+    }
+    return list;
+  }
+
+  @Test
+  void executeTopCountriesRanksTheCountriesWithTheirShareAndCutsOffAtTheLimit() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\" class=\"stats card\">\n" +
+            "  <title>Top Countries</title>\n" +
+            "  <report>top-countries</report>\n" +
+            "  <days>30</days>\n" +
+            "  <limit>2</limit>\n" +
+            "</widget>");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class)) {
+      sessionRepository.when(() -> SessionRepository.findCountryVisits(30, 'd'))
+          .thenReturn(visits("United States", "US", 70, "Canada", "CA", 20, "France", "FR", 10));
+
+      setRoles(widgetContext, ADMIN);
+      new SiteStatsWidget().execute(widgetContext);
+    }
+
+    Assertions.assertEquals(SiteStatsWidget.LOCATION_STATS_TABLE_JSP, widgetContext.getJsp());
+    @SuppressWarnings("unchecked")
+    List<LocationStats> shown = (List<LocationStats>) request.getAttribute("locationStatsList");
+    Assertions.assertEquals(3, shown.size(), "the two countries kept, then the closing row");
+    Assertions.assertEquals("United States", shown.get(0).getLabel());
+    Assertions.assertEquals(70.0, shown.get(0).getPercentage());
+    Assertions.assertTrue(shown.get(2).isOther());
+    Assertions.assertEquals(10, shown.get(2).getSessionCount());
+    // The tab switcher serializes whatever is under the generic name
+    Assertions.assertSame(shown, request.getAttribute("statisticsDataList"));
+    Assertions.assertEquals("Country", request.getAttribute("label"));
+    Assertions.assertNotNull(request.getAttribute("note"));
+  }
+
+  @Test
+  void executeTopRegionsDefaultsToTheUnitedStates() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\" class=\"stats card\">\n" +
+            "  <title>Top Regions</title>\n" +
+            "  <report>top-regions</report>\n" +
+            "  <days>30</days>\n" +
+            "</widget>");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class)) {
+      sessionRepository.when(() -> SessionRepository.findRegionVisits("US", 30, 'd'))
+          .thenReturn(visits("Virginia", "VA", 3, "Texas", "TX", 1));
+
+      setRoles(widgetContext, ADMIN);
+      new SiteStatsWidget().execute(widgetContext);
+    }
+
+    Assertions.assertEquals(SiteStatsWidget.LOCATION_STATS_TABLE_JSP, widgetContext.getJsp());
+    @SuppressWarnings("unchecked")
+    List<LocationStats> shown = (List<LocationStats>) request.getAttribute("locationStatsList");
+    Assertions.assertEquals(2, shown.size());
+    Assertions.assertEquals("Virginia", shown.get(0).getLabel());
+    Assertions.assertEquals(75.0, shown.get(0).getPercentage());
+    Assertions.assertEquals("Region", request.getAttribute("label"));
+  }
+
+  @Test
+  void executeTopRegionsUsesTheConfiguredCountryAndColumnLabel() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\" class=\"stats card\">\n" +
+            "  <title>Top Provinces</title>\n" +
+            "  <report>top-regions</report>\n" +
+            "  <country>CA</country>\n" +
+            "  <label>Province</label>\n" +
+            "  <days>90</days>\n" +
+            "</widget>");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class)) {
+      sessionRepository.when(() -> SessionRepository.findRegionVisits("CA", 90, 'd'))
+          .thenReturn(visits("Ontario", "ON", 5));
+
+      setRoles(widgetContext, ADMIN);
+      new SiteStatsWidget().execute(widgetContext);
+    }
+
+    @SuppressWarnings("unchecked")
+    List<LocationStats> shown = (List<LocationStats>) request.getAttribute("locationStatsList");
+    Assertions.assertEquals(1, shown.size());
+    Assertions.assertEquals("Ontario", shown.get(0).getLabel());
+    Assertions.assertEquals("Province", request.getAttribute("label"));
+  }
+
+  @Test
+  void executeCountryMapPlotsEveryCountryItCanPlace() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\" class=\"stats card\">\n" +
+            "  <title>Visits by Country</title>\n" +
+            "  <report>country-map</report>\n" +
+            "  <days>30</days>\n" +
+            "  <limit>1</limit>\n" +
+            "</widget>");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class);
+        MockedStatic<FindMapTilesCredentialsCommand> mapTilesCommand = mockStatic(FindMapTilesCredentialsCommand.class)) {
+      sessionRepository.when(() -> SessionRepository.findCountryVisits(30, 'd'))
+          .thenReturn(visits("United States", "US", 6, "France", "FR", 3, "Nowhere", "ZZ", 1));
+      mapTilesCommand.when(FindMapTilesCredentialsCommand::getCredentials)
+          .thenReturn(new MapCredentials("openstreetmap", null));
+
+      setRoles(widgetContext, ADMIN);
+      new SiteStatsWidget().execute(widgetContext);
+    }
+
+    Assertions.assertEquals(SiteStatsWidget.COUNTRY_MAP_JSP, widgetContext.getJsp());
+    @SuppressWarnings("unchecked")
+    List<LocationStats> plotted = (List<LocationStats>) request.getAttribute("locationStatsList");
+    // The table's limit does not apply to the map, and a code with no point is left off rather
+    // than plotted at (0, 0)
+    Assertions.assertEquals(2, plotted.size());
+    Assertions.assertEquals("United States", plotted.get(0).getLabel());
+    Assertions.assertTrue(plotted.get(0).isMapped());
+    // Shares are of every visit in the window, including the country that could not be placed
+    Assertions.assertEquals(60.0, plotted.get(0).getPercentage());
+    Assertions.assertEquals(30.0, plotted.get(1).getPercentage());
+    // France's circle sits on Paris, a fixed point from the lookup table
+    Assertions.assertEquals(48.87, plotted.get(1).getLatitude(), 0.01);
+
+    String json = (String) request.getAttribute("locationStatsJson");
+    Assertions.assertTrue(json.contains("\"label\":\"France\""), json);
+    Assertions.assertTrue(json.contains("\"mapped\":true"), json);
+    Assertions.assertFalse(json.contains("Nowhere"), json);
+  }
+
+  @Test
+  void executeCountryMapReturnsNullWhenMapServiceIsNotConfigured() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\">\n" +
+            "  <title>Visits by Country</title>\n" +
+            "  <report>country-map</report>\n" +
+            "</widget>");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class);
+        MockedStatic<FindMapTilesCredentialsCommand> mapTilesCommand = mockStatic(FindMapTilesCredentialsCommand.class)) {
+      mapTilesCommand.when(FindMapTilesCredentialsCommand::getCredentials).thenReturn(null);
+
+      new SiteStatsWidget().execute(widgetContext);
+
+      // No tiles to draw on, so the visits are not even queried
+      sessionRepository.verify(() -> SessionRepository.findCountryVisits(anyInt(), Mockito.anyChar()), Mockito.never());
+    }
+
+    Assertions.assertNull(widgetContext.getJsp());
+  }
+
+  @Test
+  void actionTopCountriesReturnsTheRequestedWindowAsJson() {
+    addPreferencesFromWidgetXml(widgetContext,
+        "<widget name=\"siteStats\" class=\"stats card\">\n" +
+            "  <report>top-countries</report>\n" +
+            "  <days>30</days>\n" +
+            "</widget>");
+    addQueryParameter(widgetContext, "value", "7d");
+    try (MockedStatic<SessionRepository> sessionRepository = mockStatic(SessionRepository.class)) {
+      sessionRepository.when(() -> SessionRepository.findCountryVisits(7, 'd'))
+          .thenReturn(visits("United States", "US", 3, "Canada", "CA", 1));
+
+      setRoles(widgetContext, ADMIN);
+      new SiteStatsWidget().action(widgetContext);
+    }
+
+    String json = widgetContext.getJson();
+    // What the tab switcher's script reads to rebuild the rows
+    Assertions.assertTrue(json.contains("\"label\":\"United States\""), json);
+    Assertions.assertTrue(json.contains("\"sessionCount\":3"), json);
+    Assertions.assertTrue(json.contains("\"percentage\":75.0"), json);
+    Assertions.assertTrue(json.indexOf("United States") < json.indexOf("Canada"), "ranked order is kept");
   }
 
   // --- Time-range control on the session charts (these four reports previously ignored the

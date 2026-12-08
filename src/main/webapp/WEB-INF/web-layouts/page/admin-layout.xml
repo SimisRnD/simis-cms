@@ -866,18 +866,44 @@
     <section>
       <column class="small-12 cell">
         <widget name="siteStats" class="stats card">
-          <title>Last 14 Days</title>
-          <report>locations-map</report>
-          <days>14</days>
-<!--          <mapHeight>200</mapHeight>-->
+          <title>Visits by Country</title>
+          <report>country-map</report>
+          <days>30</days>
+          <options>
+            <option name="7 Days" value="7d" />
+            <option name="30 Days" value="30d" />
+            <option name="90 Days" value="90d" />
+          </options>
         </widget>
       </column>
-      <column class="small-12 cell">
+      <column class="small-12 medium-6 cell">
+        <widget name="siteStats" class="stats card">
+          <icon>fa-globe</icon>
+          <title>Top Countries</title>
+          <report>top-countries</report>
+          <days>30</days>
+          <limit>10</limit>
+          <options>
+            <option name="7 Days" value="7d" />
+            <option name="30 Days" value="30d" />
+            <option name="90 Days" value="90d" />
+          </options>
+        </widget>
+      </column>
+      <column class="small-12 medium-6 cell">
         <widget name="siteStats" class="stats card">
           <icon>fa-map-marker</icon>
-          <title>Locations List</title>
-          <report>locations-list</report>
-          <days>14</days>
+          <title>Top US States</title>
+          <report>top-regions</report>
+          <country>US</country>
+          <label>State</label>
+          <days>30</days>
+          <limit>10</limit>
+          <options>
+            <option name="7 Days" value="7d" />
+            <option name="30 Days" value="30d" />
+            <option name="90 Days" value="90d" />
+          </options>
         </widget>
       </column>
     </section>
