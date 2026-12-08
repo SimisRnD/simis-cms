@@ -86,10 +86,14 @@ public class SearchAnalyticsCommand {
    * ever report /search. The referring page is the one piece of information that makes those two
    * reports mean anything.
    *
-   * <p>Referer is client-supplied, so it is only trusted when it names this same host: an off-site
+   * <p>Referer is client-supplied, so it is only trusted when it names this site: an off-site
    * referer falls back to the request URI rather than writing a third-party URL into an
    * admin-facing report. Only the path is kept -- never the query string, which on a search referral
    * carries the visitor's previous search terms. The result is truncated to page_path's VARCHAR(255).
+   *
+   * <p>"This site" is HostnameCommand.isThisSite rather than a comparison with the request's server
+   * name. Behind a proxy the server name is the origin's, which no browser ever reports, so that
+   * comparison rejected every referer and both reports went back to listing only the results page.
    */
   static String resolveOriginatingPath(HttpServletRequest request) {
     String requestUri = request.getRequestURI();
@@ -99,8 +103,7 @@ public class SearchAnalyticsCommand {
     }
     try {
       URI refererUri = new URI(referer);
-      String host = refererUri.getHost();
-      if (host == null || !host.equalsIgnoreCase(request.getServerName())) {
+      if (!HostnameCommand.isThisSite(refererUri.getHost(), request.getServerName())) {
         return requestUri;
       }
       String path = refererUri.getPath();

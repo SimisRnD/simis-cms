@@ -16,11 +16,15 @@
 
 package com.simisinc.platform.application.cms;
 
+import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.application.filesystem.FileSystemCommand;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
 import java.io.File;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -109,6 +113,64 @@ public class HostnameCommand {
       }
     }
     return requestURI;
+  }
+
+  /**
+   * Determines if a host name taken from an untrusted header, such as the Referer, names this site.
+   *
+   * <p>The request's own server name cannot answer that alone. Behind a proxy that forwards a fixed
+   * origin host, the application is handed the origin's name on every request while browsers report
+   * the public one, so the two never match and every same-site referrer looks external. The public
+   * name is the one in the site.url site property, so that is accepted as well.
+   *
+   * <p>The server name still counts, so a site with no site.url set, and one reached directly,
+   * behave as they always have. The property is read only when the server name does not match.
+   *
+   * <p>Only those two configured names are accepted. Nothing is inferred from the header's own
+   * value, so a neighboring host -- the other "www." spelling, another host under the same domain
+   * -- is not this site unless site.url says so.
+   *
+   * @param host       the host name to check, as the untrusted header gave it
+   * @param serverName the value of HttpServletRequest.getServerName()
+   * @return true when the host is the one this request arrived on, or the one site.url names
+   */
+  public static boolean isThisSite(String host, String serverName) {
+    if (StringUtils.isBlank(host)) {
+      return false;
+    }
+    if (host.equalsIgnoreCase(serverName)) {
+      return true;
+    }
+    return matchesSiteUrl(host, LoadSitePropertyCommand.loadByName("site.url"));
+  }
+
+  /**
+   * Compares a host name with the one a site.url value names, ignoring case and nothing else.
+   * site.url is admin-entered free text, so a missing scheme, a port, a path and a trailing slash
+   * are all tolerated; a value that names no host matches nothing. The scheme is not compared: the
+   * callers ask which site a page belongs to, not how it was reached, and a site.url typed with the
+   * wrong scheme must not switch the check off.
+   *
+   * <p>Package-private for tests.
+   */
+  static boolean matchesSiteUrl(String host, String siteUrl) {
+    if (StringUtils.isBlank(host) || StringUtils.isBlank(siteUrl)) {
+      return false;
+    }
+    String value = siteUrl.trim();
+    if (!value.contains("://")) {
+      value = "https://" + value;
+    }
+    String siteHost;
+    try {
+      siteHost = new URI(value).getHost();
+    } catch (URISyntaxException e) {
+      return false;
+    }
+    if (siteHost == null) {
+      return false;
+    }
+    return siteHost.equalsIgnoreCase(host);
   }
 
 }
