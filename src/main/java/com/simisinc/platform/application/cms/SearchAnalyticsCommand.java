@@ -17,6 +17,7 @@
 package com.simisinc.platform.application.cms;
 
 import com.simisinc.platform.application.DoNotTrackCommand;
+import com.simisinc.platform.application.SessionCommand;
 import com.simisinc.platform.domain.model.cms.SearchAnalytics;
 import com.simisinc.platform.infrastructure.persistence.cms.SearchAnalyticsRepository;
 import com.simisinc.platform.presentation.controller.UserSession;
@@ -51,20 +52,7 @@ public class SearchAnalyticsCommand {
    *                 facet param already is that event.
    */
   public static void record(WidgetContext context, String query, String searchType, int resultCount, String facetKey) {
-    if (StringUtils.isBlank(query)) {
-      return;
-    }
-
-    // Same exclusion as SearchInfoWidget/web_searches: don't pollute content-gap analytics with an
-    // editor's own searches while working in the CMS
-    UserSession userSession = context.getUserSession();
-    boolean isPrivilegedEditor = userSession != null && userSession.isLoggedIn()
-        && (context.hasRole("admin") || context.hasRole("content-manager"));
-    if (isPrivilegedEditor) {
-      return;
-    }
-
-    if (DoNotTrackCommand.isDoNotTrack(context.getRequest().getHeader("DNT"), context.getRequest().getHeader("Sec-GPC"))) {
+    if (!shouldRecord(context, query)) {
       return;
     }
 
@@ -76,6 +64,68 @@ public class SearchAnalyticsCommand {
     searchAnalytics.setPagePath(resolveOriginatingPath(context.getRequest()));
     searchAnalytics.setFacetKey(facetKey);
     SearchAnalyticsRepository.save(searchAnalytics);
+  }
+
+  /**
+   * Whether a search is a visitor's own, and so belongs in the search reports. Both recorders ask
+   * this one question -- record() above for search_analytics, and SearchInfoWidget for web_searches
+   * -- so the two tables cannot disagree about whose searches they hold.
+   *
+   * <p>A search is left out when:
+   * <ul>
+   * <li>nothing was searched for;</li>
+   * <li>it is an editor's own, made while working in the CMS, which would pollute content-gap
+   * analytics;</li>
+   * <li>the visitor asked not to be tracked (DNT / GPC);</li>
+   * <li>it came from a listed bot, by the same list that marks sessions, page hits and downloads;</li>
+   * <li>it did not come from a page of this site. The search box is a form on the site's own
+   * pages, so a visitor's search arrives with a Referer that names this site. A request made
+   * straight at the search address -- a crawler revisiting a URL it once found, a script trying
+   * values -- arrives with none, or with another site's, and those were most of what the reports
+   * counted.</li>
+   * </ul>
+   *
+   * <p>Nothing is decided from what the search term looks like: a year or a part number typed into
+   * the search box is a real search and stays.
+   *
+   * <p>"This site" is HostnameCommand.isThisSite, so it follows the request's server name and the
+   * site.url site property. A site whose site.url does not match the address its visitors use, while
+   * it sits behind a proxy, will find no searches recorded until the property is corrected.
+   */
+  public static boolean shouldRecord(WidgetContext context, String query) {
+    if (StringUtils.isBlank(query)) {
+      return false;
+    }
+
+    UserSession userSession = context.getUserSession();
+    boolean isPrivilegedEditor = userSession != null && userSession.isLoggedIn()
+        && (context.hasRole("admin") || context.hasRole("content-manager"));
+    if (isPrivilegedEditor) {
+      return false;
+    }
+
+    HttpServletRequest request = context.getRequest();
+    if (DoNotTrackCommand.isDoNotTrack(request.getHeader("DNT"), request.getHeader("Sec-GPC"))) {
+      return false;
+    }
+
+    if (SessionCommand.checkForBot(request.getHeader("User-Agent"))) {
+      return false;
+    }
+
+    return cameFromThisSite(request);
+  }
+
+  private static boolean cameFromThisSite(HttpServletRequest request) {
+    String referer = request.getHeader("Referer");
+    if (StringUtils.isBlank(referer)) {
+      return false;
+    }
+    try {
+      return HostnameCommand.isThisSite(new URI(referer).getHost(), request.getServerName());
+    } catch (URISyntaxException e) {
+      return false;
+    }
   }
 
   /** The page the visitor searched <em>from</em>, which is the whole point of page_path.
