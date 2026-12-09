@@ -18,11 +18,15 @@ package com.simisinc.platform.infrastructure.cache;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import com.simisinc.platform.domain.model.cms.WebPage;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 
 /**
  * #420: there is no live Azure Front Door subscription for this milestone yet (confirmed against
@@ -95,5 +99,26 @@ class PublishEventCachePurgeHandlerTest {
     // to purge, and must not NPE building the URL.
     assertSkipsFast(() -> PublishEventCachePurgeHandler.onPagePublished(new WebPage()));
     assertSkipsFast(() -> PublishEventCachePurgeHandler.onPagePublished(null));
+  }
+
+  @Test
+  void aPublishedOrUpdatedPageIsAlsoHandedToIndexNow() {
+    WebPage webPage = new WebPage();
+    webPage.setLink("/about");
+    try (MockedStatic<IndexNowNotifier> indexNow = mockStatic(IndexNowNotifier.class)) {
+      PublishEventCachePurgeHandler.onPagePublished(webPage);
+      PublishEventCachePurgeHandler.onPageUpdated(webPage);
+      indexNow.verify(() -> IndexNowNotifier.onPageSaved(webPage), times(2));
+    }
+  }
+
+  @Test
+  void aDeletedPageIsNotHandedToIndexNowFromHere() {
+    // Whether the page was public has to be asked before it is removed, and by the time this
+    // method runs it is gone -- so the callers that delete a page report it themselves
+    try (MockedStatic<IndexNowNotifier> indexNow = mockStatic(IndexNowNotifier.class)) {
+      PublishEventCachePurgeHandler.onPageDeleted("/about");
+      indexNow.verifyNoInteractions();
+    }
   }
 }

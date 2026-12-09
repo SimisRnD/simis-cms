@@ -21,6 +21,7 @@ import com.simisinc.platform.application.FieldLengthCommand;
 import com.simisinc.platform.application.cms.UrlCommand;
 import com.simisinc.platform.domain.events.cms.BlogPostPublishedEvent;
 import com.simisinc.platform.domain.model.cms.BlogPost;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostRepository;
 import com.simisinc.platform.infrastructure.workflow.WorkflowManager;
 import org.apache.commons.lang3.StringUtils;
@@ -182,6 +183,9 @@ public class SaveBlogPostCommand {
       if (justPublished) {
         WorkflowManager.triggerWorkflowForEvent(new BlogPostPublishedEvent(result.getId()));
       }
+      // Tell IndexNow search engines about any save of a post (first publish or later edit); the
+      // notifier submits it only when a guest can read it. Never throws, never blocks.
+      IndexNowNotifier.onBlogPostSaved(result);
     }
     return result;
   }

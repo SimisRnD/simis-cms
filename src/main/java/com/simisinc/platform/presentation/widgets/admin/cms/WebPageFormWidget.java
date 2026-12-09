@@ -26,6 +26,7 @@ import com.simisinc.platform.domain.model.cms.SitemapChangeFrequencyOptions;
 import com.simisinc.platform.domain.model.cms.SolutionTypeOptions;
 import com.simisinc.platform.domain.model.cms.WebPage;
 import com.simisinc.platform.infrastructure.cache.PublishEventCachePurgeHandler;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import com.simisinc.platform.infrastructure.persistence.GroupRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageRepository;
 import com.simisinc.platform.presentation.controller.AuditEventCommand;
@@ -259,8 +260,13 @@ public class WebPageFormWidget extends GenericWidget {
       String targetId = String.valueOf(webPage.getId());
       String targetLabel = webPage.getTitle();
       try {
+        // Asked while the page still exists: only a page visitors could open is reported as gone
+        boolean reportRemoval = IndexNowNotifier.shouldReportRemoval(webPage);
         WebPageRepository.remove(webPage);
         PublishEventCachePurgeHandler.onPageDeleted(webPage.getLink());
+        if (reportRemoval) {
+          IndexNowNotifier.onPageDeleted(webPage.getLink());
+        }
         AuditEventCommand.record(context, AuditEventCommand.CONTENT, "content.delete", AuditEventCommand.SUCCESS,
             "web_page", targetId, targetLabel, null);
         context.setSuccessMessage("Page was deleted");
