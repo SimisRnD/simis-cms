@@ -16,6 +16,8 @@
 
 package com.simisinc.platform.rest.services.cms;
 
+import java.sql.Timestamp;
+
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
@@ -70,16 +72,24 @@ public class BlogPostService {
     return response;
   }
 
-  // Mirrors BlogPostWidget.retrieveValidatedBlogPostFromUrl exactly -- the real single-post live
-  // page only checks `published != null` (with an admin/content-manager bypass for unpublished
-  // drafts); it does NOT enforce startDate/endDate the way the list-page widgets do. An earlier
-  // version of this method incorrectly borrowed the list-page's stricter date-window filter,
-  // which 404'd posts the live site actually serves (e.g. a live post whose endDate has passed --
-  // a common way to pull it out of list/recent-posts widgets while keeping the permalink live).
+  // Follows BlogPostWidget.retrieveValidatedBlogPostFromUrl, the single-post live page: a post
+  // is public once it is published and its start date, if it has one, has arrived. An
+  // admin/content-manager can read it earlier.
+  //
+  // The end date is deliberately NOT enforced, here or on the live page, though the list-page
+  // widgets do enforce it. An earlier version of this method borrowed the list-page's date-window
+  // filter, which 404'd posts the live site actually serves (e.g. a live post whose endDate has
+  // passed -- a common way to pull it out of list/recent-posts widgets while keeping the
+  // permalink live).
   private static boolean isVisible(BlogPost blogPost, ServiceContext context) {
-    if (blogPost.getPublished() != null) {
+    if (blogPost.getPublished() != null && !isBeforeItsStartDate(blogPost)) {
       return true;
     }
     return context.hasRole("admin") || context.hasRole("content-manager");
+  }
+
+  /** True when the post has a start date and it has not arrived. No start date means no schedule. */
+  private static boolean isBeforeItsStartDate(BlogPost blogPost) {
+    return blogPost.getStartDate() != null && blogPost.getStartDate().after(new Timestamp(System.currentTimeMillis()));
   }
 }

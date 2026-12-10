@@ -183,6 +183,62 @@ class BlogPostServiceTest {
   }
 
   @Test
+  void getReturns404ForAPublishedPostBeforeItsStartDate() {
+    // A start date in the future is a schedule: the post is not public until then, here or on
+    // the post page.
+    ServiceContext context = contextFor("news", "embargoed-announcement");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("embargoed-announcement");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() + 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "embargoed-announcement")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(404, response.getStatus());
+    }
+  }
+
+  @Test
+  void getReturns200ForAPostBeforeItsStartDateWhenCallerIsAnAdmin() {
+    ServiceContext context = adminContextFor("news", "embargoed-announcement");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("embargoed-announcement");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() + 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "embargoed-announcement")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
+  void getReturns200ForAPublishedPostWhoseStartDateHasPassed() {
+    ServiceContext context = contextFor("news", "hello-world");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("hello-world");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() - 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "hello-world")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
   void getReturns200ForAPublishedCurrentPost() {
     ServiceContext context = contextFor("news", "hello-world");
     Blog blog = enabledBlog(9L);
