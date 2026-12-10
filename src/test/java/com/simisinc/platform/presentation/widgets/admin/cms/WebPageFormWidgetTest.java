@@ -25,6 +25,7 @@ import com.simisinc.platform.domain.model.Group;
 import com.simisinc.platform.domain.model.cms.SolutionTypeOptions;
 import com.simisinc.platform.domain.model.cms.WebPage;
 import com.simisinc.platform.infrastructure.cache.PublishEventCachePurgeHandler;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import com.simisinc.platform.infrastructure.persistence.GroupRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageRepository;
 import com.simisinc.platform.presentation.controller.AuditEventCommand;
@@ -33,11 +34,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 /**
@@ -78,6 +82,53 @@ class WebPageFormWidgetTest extends WidgetBase {
       Assertions.assertEquals("Page was deleted", result.getSuccessMessage());
       // #420: a deleted page must also drop out of the AFD edge cache, not just the DB
       purge.verify(() -> PublishEventCachePurgeHandler.onPageDeleted("/about"), times(1));
+    }
+  }
+
+  /** Runs the page editor's delete on /about, with IndexNow answering as given while the page exists. */
+  private void deleteAboutPage(boolean wasPublic, MockedStatic<IndexNowNotifier> indexNow) throws Exception {
+    setRoles(widgetContext, ADMIN);
+
+    WebPage webPage = new WebPage();
+    webPage.setId(7L);
+    webPage.setLink("/about");
+    webPage.setTitle("About Us");
+
+    addQueryParameter(widgetContext, "webPageId", "7");
+    addQueryParameter(widgetContext, "action", "deletePage");
+
+    AtomicBoolean removed = new AtomicBoolean(false);
+    try (MockedStatic<WebPageRepository> webPageRepository = mockStatic(WebPageRepository.class);
+        MockedStatic<AuditEventCommand> audit = mockStatic(AuditEventCommand.class);
+        MockedStatic<PublishEventCachePurgeHandler> purge = mockStatic(PublishEventCachePurgeHandler.class)) {
+      webPageRepository.when(() -> WebPageRepository.findById(anyLong())).thenReturn(webPage);
+      webPageRepository.when(() -> WebPageRepository.remove(webPage)).then(invocation -> {
+        removed.set(true);
+        return null;
+      });
+      // Once the page is removed there is nothing left to judge it by, so the answer is no
+      indexNow.when(() -> IndexNowNotifier.shouldReportRemoval(webPage))
+          .thenAnswer(invocation -> wasPublic && !removed.get());
+
+      new WebPageFormWidget().post(widgetContext);
+
+      webPageRepository.verify(() -> WebPageRepository.remove(webPage), times(1));
+    }
+  }
+
+  @Test
+  void deletingAPublicPageTellsSearchEnginesItIsGone() throws Exception {
+    try (MockedStatic<IndexNowNotifier> indexNow = mockStatic(IndexNowNotifier.class)) {
+      deleteAboutPage(true, indexNow);
+      indexNow.verify(() -> IndexNowNotifier.onPageDeleted("/about"), times(1));
+    }
+  }
+
+  @Test
+  void deletingAPageThatWasNeverPublicDoesNotDiscloseItsAddress() throws Exception {
+    try (MockedStatic<IndexNowNotifier> indexNow = mockStatic(IndexNowNotifier.class)) {
+      deleteAboutPage(false, indexNow);
+      indexNow.verify(() -> IndexNowNotifier.onPageDeleted(any()), never());
     }
   }
 

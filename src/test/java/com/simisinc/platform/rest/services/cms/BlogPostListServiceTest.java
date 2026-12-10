@@ -34,6 +34,7 @@ import com.simisinc.platform.infrastructure.database.DataConstraints;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostSpecification;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogRepository;
+import com.simisinc.platform.presentation.controller.DataConstants;
 import com.simisinc.platform.rest.controller.ServiceContext;
 import com.simisinc.platform.rest.controller.ServiceResponse;
 
@@ -116,6 +117,28 @@ class BlogPostListServiceTest {
       assertEquals(1, spec.getPublishedOnly());
       assertEquals(1, spec.getStartDateIsBeforeNow());
       assertEquals(1, spec.getIsWithinEndDate());
+    }
+  }
+
+  @Test
+  void getLeavesOutArchivedPosts() {
+    // Issue #427: an archived post is offline for the public. The repository includes archived
+    // rows unless the caller asks it not to, so the list has to ask.
+    ServiceContext context = contextFor("news");
+    Blog blog = enabledBlog(9L);
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findAll(any(BlogPostSpecification.class), any(DataConstraints.class)))
+          .thenReturn(Collections.emptyList());
+
+      new BlogPostListService().get(context);
+
+      ArgumentCaptor<BlogPostSpecification> specCaptor = ArgumentCaptor.forClass(BlogPostSpecification.class);
+      postRepo.verify(() -> BlogPostRepository.findAll(specCaptor.capture(), any(DataConstraints.class)));
+      assertEquals(DataConstants.FALSE, specCaptor.getValue().getArchivedOnly(),
+          "the list must ask for posts that are not archived");
     }
   }
 

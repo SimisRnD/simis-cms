@@ -67,6 +67,8 @@ public class BlogPostListService {
     BlogPostSpecification specification = new BlogPostSpecification();
     specification.setBlogId(blog.getId());
     specification.setPublishedOnly(true);
+    // Issue #427: the repository includes archived rows unless it is asked not to
+    specification.setArchivedOnly(false);
     specification.setStartDateIsBeforeNow(true);
     specification.setIsWithinEndDate(true);
 
