@@ -201,4 +201,53 @@ class BlogPostRepositoryWhereClauseTest {
     assertTrue(whereContains(where, "archived IS NULL"));
     assertTrue(whereContains(where, "created_by = ?"));
   }
+
+  @Test
+  void excludeScheduledForLaterKeepsAPostWithNoStartDate() {
+    // startDateIsBeforeNow's "start_date <= NOW()" is false for a null start date, which drops a
+    // post that has no schedule at all. This filter must not.
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setExcludeScheduledForLater(true);
+
+    SqlUtils where = BlogPostRepository.createWhereStatement(specification);
+
+    assertTrue(whereContains(where, "(start_date IS NULL OR start_date <= NOW())"));
+  }
+
+  @Test
+  void excludeScheduledForLaterOffByDefaultAddsNoStartDateClauseAtAll() {
+    SqlUtils where = BlogPostRepository.createWhereStatement(new BlogPostSpecification());
+
+    assertFalse(whereContains(where, "start_date"));
+  }
+
+  @Test
+  void aBlogIdListAddsOnePlaceholderPerBlog() {
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setBlogIdList(java.util.List.of(3L, 7L));
+
+    SqlUtils where = BlogPostRepository.createWhereStatement(specification);
+
+    assertTrue(whereContains(where, "blog_id IN (?,?)"));
+  }
+
+  @Test
+  void anEmptyBlogIdListMatchesNothingRatherThanEverything() {
+    // "No blog is visible to this visitor" must not turn into "search every blog"
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setBlogIdList(java.util.List.of());
+
+    SqlUtils where = BlogPostRepository.createWhereStatement(specification);
+
+    assertTrue(whereContains(where, "1 = 0"));
+    assertFalse(whereContains(where, "blog_id IN"));
+  }
+
+  @Test
+  void noBlogIdListByDefaultAddsNoBlogClauseAtAll() {
+    SqlUtils where = BlogPostRepository.createWhereStatement(new BlogPostSpecification());
+
+    assertFalse(whereContains(where, "blog_id"));
+    assertFalse(whereContains(where, "1 = 0"));
+  }
 }
