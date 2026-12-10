@@ -18,6 +18,7 @@ package com.simisinc.platform.presentation.controller;
 
 import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
 import com.simisinc.platform.application.cms.HtmlCommand;
+import com.simisinc.platform.application.cms.ValidateUserAccessToWebPageCommand;
 import com.simisinc.platform.domain.model.cms.Blog;
 import com.simisinc.platform.domain.model.cms.BlogPost;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostRepository;
@@ -100,11 +101,14 @@ public class FeedServlet extends HttpServlet {
       // Resolve the requested blog, if any. A /feed/... path that names a blog which does not
       // exist or is disabled is a 404 rather than a silent fall-through to the site-wide feed --
       // quietly serving a different feed than the one asked for is worse than saying no.
+      //
+      // A blog a signed-out visitor cannot open gets the same answer. An empty feed would not do:
+      // its title carries the blog's name.
       Blog blog = null;
       String blogUniqueId = blogUniqueIdFrom(request.getPathInfo());
       if (blogUniqueId != null) {
         blog = BlogRepository.findByUniqueId(blogUniqueId);
-        if (blog == null || !blog.getEnabled()) {
+        if (blog == null || !blog.getEnabled() || !guestCanReadPostsOf(blog)) {
           response.setStatus(HttpServletResponse.SC_NOT_FOUND);
           return;
         }
@@ -195,6 +199,11 @@ public class FeedServlet extends HttpServlet {
    * SitemapServlet uses, so the feed, the sitemap and the site's own search agree about what is
    * public -- a feed that syndicates a post the site will not show is a content leak, not a
    * convenience.
+   *
+   * <p>Published is not the whole test, so three more conditions are applied to each row: the
+   * blog is enabled, the post is inside its start and end dates (the window BlogPostListWidget
+   * shows it in), and a signed-out visitor can open the blog's posts
+   * ({@link #guestCanReadPostsOf(Blog)}).
    */
   private RenderedFeed renderFeed(String siteUrl, Map<String, String> sitePropertyMap, Blog blog) {
     BlogPostSpecification spec = new BlogPostSpecification();
@@ -213,8 +222,9 @@ public class FeedServlet extends HttpServlet {
     // insertion) order and the MAX_ENTRIES cap kept whichever 50 arrived first -- on a site whose
     // posts were bulk-imported that was the oldest 50, so recent posts never reached subscribers.
     //
-    // No page size is set: the cap is applied below, after posts belonging to a disabled blog are
-    // skipped, so a SQL LIMIT here would silently under-fill the feed.
+    // No page size is set: the cap is applied below, after posts that are not public (a disabled
+    // or restricted blog, a post outside its dates) are skipped, so a SQL LIMIT here would
+    // silently under-fill the feed.
     DataConstraints constraints = new DataConstraints();
     constraints.setUseCount(false);
     // setColumnsToSortBy, not setDefaultColumnToSortBy: the "default" setter is the repository's
@@ -231,16 +241,30 @@ public class FeedServlet extends HttpServlet {
       // BlogPost#getLink() re-queries its Blog on every call; batch-load each referenced Blog
       // once instead, the same way SitemapServlet avoids the equivalent N+1
       Map<Long, Blog> blogById = new HashMap<>();
+      // Access belongs to the blog's page, not to each post, so it is decided once per blog
+      Map<Long, Boolean> guestCanReadBlog = new HashMap<>();
       if (blog != null) {
         blogById.put(blog.getId(), blog);
+        // doGet has already refused a named blog a guest cannot open
+        guestCanReadBlog.put(blog.getId(), Boolean.TRUE);
       }
+      Timestamp now = new Timestamp(System.currentTimeMillis());
       for (BlogPost post : posts) {
         if (post == null || StringUtils.isBlank(post.getUniqueId())) {
+          continue;
+        }
+        // A post with no start date has no schedule, so it is not held back here. Only a start
+        // date that has not arrived, or an end date that has passed, leaves a post out.
+        if (!isInsideItsDates(post, now)) {
           continue;
         }
         Blog postBlog = blogById.computeIfAbsent(post.getBlogId(), BlogRepository::findById);
         // A disabled blog's posts are not public even when the post itself is published
         if (postBlog == null || !postBlog.getEnabled() || StringUtils.isBlank(postBlog.getUniqueId())) {
+          continue;
+        }
+        // Nor are the posts of a blog whose page a signed-out visitor cannot open
+        if (!guestCanReadBlog.computeIfAbsent(post.getBlogId(), blogId -> guestCanReadPostsOf(postBlog))) {
           continue;
         }
         entries.add(new FeedEntry(post, siteUrl + "/" + postBlog.getUniqueId() + "/" + post.getUniqueId()));
@@ -361,6 +385,36 @@ public class FeedServlet extends HttpServlet {
       this.xml = xml;
       this.mostRecentMillis = mostRecentMillis;
     }
+  }
+
+  /**
+   * True when a signed-out visitor can open the blog's posts.
+   *
+   * <p>A blog's posts are served by a web page record like any other page:
+   * LoadWebPageCommand.loadByLink() resolves "/a-blog/a-post" to the "/a-blog/*" page. So every
+   * post carries that page's internal flag and its role and group restrictions, and none of those
+   * show on the post or on the blog. The blog's route is asked about rather than one post's
+   * address because the per-blog feed has to decide before any post has been read.
+   *
+   * <p>The question is always put as a guest, whoever is requesting the feed: the response is
+   * cacheable and feed readers do not sign in.
+   */
+  static boolean guestCanReadPostsOf(Blog blog) {
+    if (blog == null || StringUtils.isBlank(blog.getUniqueId())) {
+      return false;
+    }
+    return ValidateUserAccessToWebPageCommand.hasAccess("/" + blog.getUniqueId() + "/*", new UserSession());
+  }
+
+  /**
+   * True when now falls inside the post's dates. Either date may be unset: no start date means
+   * the post has no schedule, and no end date means it does not expire.
+   */
+  static boolean isInsideItsDates(BlogPost post, Timestamp now) {
+    if (post.getStartDate() != null && post.getStartDate().after(now)) {
+      return false;
+    }
+    return post.getEndDate() == null || !post.getEndDate().before(now);
   }
 
   /**

@@ -26,6 +26,8 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -34,6 +36,7 @@ import com.simisinc.platform.application.audit.SaveAuditEventCommand;
 import com.simisinc.platform.application.cms.SaveWebPageCommand;
 import com.simisinc.platform.domain.model.cms.WebPage;
 import com.simisinc.platform.infrastructure.cache.PublishEventCachePurgeHandler;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageRepository;
 import com.simisinc.platform.presentation.controller.WidgetContext;
 
@@ -336,6 +339,38 @@ class WebPageListWidgetBulkActionsTest extends WidgetBase {
       audit.verify(() -> SaveAuditEventCommand.recordAdminEvent(eq("content"), eq("content.delete"),
           eq("success"), anyLong(), any(), any(), any(), eq("web_page"), any(), any(), any()), times(2));
       assertTrue(result.getSuccessMessage().contains("2 of 2"));
+    }
+  }
+
+  @Test
+  void bulkDeleteTellsSearchEnginesOnlyAboutThePagesThatWerePublic() {
+    setRoles(widgetContext, ADMIN);
+    multiValue("webPageId", "5", "6");
+    addQueryParameter(widgetContext, "command", "bulkDelete");
+
+    WebPage wasPublic = webPageWithId(5L);
+    WebPage neverPublic = webPageWithId(6L);
+
+    AtomicBoolean removed = new AtomicBoolean(false);
+    try (MockedStatic<WebPageRepository> repo = mockStatic(WebPageRepository.class);
+        MockedStatic<PublishEventCachePurgeHandler> cache = mockStatic(PublishEventCachePurgeHandler.class);
+        MockedStatic<SaveAuditEventCommand> audit = mockStatic(SaveAuditEventCommand.class);
+        MockedStatic<IndexNowNotifier> indexNow = mockStatic(IndexNowNotifier.class)) {
+      repo.when(() -> WebPageRepository.findById(5L)).thenReturn(wasPublic);
+      repo.when(() -> WebPageRepository.findById(6L)).thenReturn(neverPublic);
+      repo.when(() -> WebPageRepository.remove(wasPublic)).then(invocation -> {
+        removed.set(true);
+        return null;
+      });
+      // Once the page is removed there is nothing left to judge it by, so the answer is no
+      indexNow.when(() -> IndexNowNotifier.shouldReportRemoval(wasPublic)).thenAnswer(invocation -> !removed.get());
+
+      new WebPageListWidget().post(widgetContext);
+
+      repo.verify(() -> WebPageRepository.remove(wasPublic), times(1));
+      repo.verify(() -> WebPageRepository.remove(neverPublic), times(1));
+      indexNow.verify(() -> IndexNowNotifier.onPageDeleted(wasPublic.getLink()), times(1));
+      indexNow.verify(() -> IndexNowNotifier.onPageDeleted(neverPublic.getLink()), never());
     }
   }
 

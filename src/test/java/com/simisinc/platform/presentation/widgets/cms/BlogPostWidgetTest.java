@@ -206,6 +206,66 @@ class BlogPostWidgetTest extends WidgetBase {
     }
   }
 
+  // A post's start date is offered in the editor as "Display starting at a specific date/time".
+  // The post lists hold a post back until then; its own address has to as well.
+
+  private static final long ONE_DAY = 24L * 60L * 60L * 1000L;
+
+  private static Timestamp daysFromNow(int days) {
+    return new Timestamp(System.currentTimeMillis() + days * ONE_DAY);
+  }
+
+  private BlogPost retrievePublishedPost(Timestamp startDate, Timestamp endDate) {
+    Mockito.when(request.getRequestURI()).thenReturn("/news/launch-announcement");
+
+    Blog blog = new Blog();
+    blog.setId(2L);
+
+    BlogPost blogPost = new BlogPost();
+    blogPost.setId(9L);
+    blogPost.setPublished(daysFromNow(-60));
+    blogPost.setStartDate(startDate);
+    blogPost.setEndDate(endDate);
+
+    try (MockedStatic<LoadBlogPostCommand> loadBlogPost = mockStatic(LoadBlogPostCommand.class)) {
+      loadBlogPost.when(() -> LoadBlogPostCommand.loadBlogPostByUniqueId(2L, "launch-announcement")).thenReturn(blogPost);
+      return BlogPostWidget.retrieveValidatedBlogPostFromUrl(widgetContext, blog);
+    }
+  }
+
+  @Test
+  void retrieveValidatedBlogPostFromUrlBlocksAGuestFromAPostBeforeItsStartDate() {
+    Assertions.assertNull(retrievePublishedPost(daysFromNow(1), null),
+        "a guest must not be able to read a scheduled post ahead of its start date");
+  }
+
+  @Test
+  void retrieveValidatedBlogPostFromUrlStillAllowsAContentManagerToSeeAPostBeforeItsStartDate() {
+    setRoles(widgetContext, CONTENT_MANAGER);
+
+    Assertions.assertNotNull(retrievePublishedPost(daysFromNow(1), null),
+        "a content-manager should still be able to preview a scheduled post");
+  }
+
+  @Test
+  void retrieveValidatedBlogPostFromUrlServesAPostOnceItsStartDateHasPassed() {
+    Assertions.assertNotNull(retrievePublishedPost(daysFromNow(-1), null));
+  }
+
+  @Test
+  void retrieveValidatedBlogPostFromUrlServesAPostWithNoStartDate() {
+    // No start date means no schedule, not "never"
+    Assertions.assertNotNull(retrievePublishedPost(null, null));
+  }
+
+  @Test
+  void retrieveValidatedBlogPostFromUrlStillServesAPostAfterItsEndDate() {
+    // Deliberate: a past end date takes a post out of the lists while its address keeps working,
+    // so links already shared keep resolving. Only the start date closes the address.
+    Assertions.assertNotNull(retrievePublishedPost(daysFromNow(-30), daysFromNow(-1)),
+        "a post past its end date leaves the lists but its address must still open");
+  }
+
   private static String backTo(String referer) {
     return backTo(referer, "example.com", null);
   }
