@@ -9,6 +9,8 @@
  * - Lightweight: no third-party network calls after bundle
  * - Non-blocking: reports are sent asynchronously
  * - Batching: multiple metrics sent in single request
+ * - One report per page view, sent when the visitor leaves the page, so it carries what the
+ *   whole visit measured (an interaction cannot have happened yet when the page first goes idle)
  *
  * Usage: Include this script in the page footer after <body> content
  */
@@ -132,6 +134,48 @@
   }
 
   /**
+   * Tracks CLS (Cumulative Layout Shift) across every batch of "layout-shift" entries the page
+   * produces while it is open.
+   *
+   * CLS is the worst burst of shifting, not the total: shifts less than a second apart belong to
+   * one burst, a burst is cut off at five seconds, and the page's score is its largest burst.
+   * Adding up every shift instead would make a page score worse the longer it stayed open. A
+   * shift within half a second of the visitor's own input (hadRecentInput) is expected movement
+   * and does not count.
+   */
+  function createClsTracker() {
+    var worstBurst = 0;
+    var burst = 0;
+    var burstStart = 0;
+    var lastShift = 0;
+    var inBurst = false;
+
+    return {
+      // Processes one batch of entries and returns the largest burst seen so far across all
+      // batches (0 when nothing has counted yet).
+      record: function(entries) {
+        entries.forEach(function(entry) {
+          if (entry.hadRecentInput) {
+            return;
+          }
+          if (inBurst && entry.startTime - lastShift < 1000 && entry.startTime - burstStart < 5000) {
+            burst += entry.value;
+          } else {
+            burst = entry.value;
+            burstStart = entry.startTime;
+            inBurst = true;
+          }
+          lastShift = entry.startTime;
+          if (burst > worstBurst) {
+            worstBurst = burst;
+          }
+        });
+        return worstBurst;
+      }
+    };
+  }
+
+  /**
    * Collect Core Web Vitals using the standard Navigation Timing API
    * and Intersection Observer / PerformanceObserver APIs
    */
@@ -144,20 +188,35 @@
       metrics[metricType] = { value: value, rating: rate(metricType, value) };
     }
 
+    // A page opened in a background tab is not painted until someone looks at it, so its paint
+    // times would measure how long the tab waited rather than how fast the page was.
+    var openedInBackground = document.visibilityState === 'hidden';
+
+    // Every observer started below, so each can hand over what it still holds and be stopped
+    // when the report is sent
+    var observers = [];
+    function observe(entryType, callback, observeOptions) {
+      var observer = captureMetric(entryType, callback, observeOptions);
+      if (observer) {
+        observers.push(observer);
+      }
+    }
+
     // Use PerformanceObserver to capture metrics as they fire
     if ('PerformanceObserver' in window) {
-      // Capture LCP (Largest Contentful Paint)
-      captureMetric('largest-contentful-paint', function(entries) {
-        var lastEntry = entries[entries.length - 1];
-        setMetric('LCP', Math.round(lastEntry.renderTime || lastEntry.loadTime));
-      });
+      // Capture LCP (Largest Contentful Paint). The browser revises it as larger content
+      // appears, so the last entry before the visitor leaves is the one that counts.
+      if (!openedInBackground) {
+        observe('largest-contentful-paint', function(entries) {
+          var lastEntry = entries[entries.length - 1];
+          setMetric('LCP', Math.round(lastEntry.renderTime || lastEntry.loadTime));
+        });
+      }
 
       // Capture Layout Shift (CLS)
-      captureMetric('layout-shift', function(entries) {
-        var cls = entries.reduce(function(sum, entry) {
-          return entry.hadRecentInput ? sum : sum + entry.value;
-        }, 0);
-        setMetric('CLS', cls);
+      var clsTracker = createClsTracker();
+      observe('layout-shift', function(entries) {
+        setMetric('CLS', clsTracker.record(entries));
       });
 
       // Capture INP (Interaction to Next Paint): the worst interaction latency observed so
@@ -165,7 +224,7 @@
       // user-perceptible) out of the observer callback entirely, matching the default the
       // web-vitals.js library itself uses.
       var inpTracker = createInpTracker();
-      captureMetric('event', function(entries) {
+      observe('event', function(entries) {
         var worst = inpTracker.record(entries);
         if (worst !== null) {
           setMetric('INP', Math.round(worst));
@@ -173,13 +232,15 @@
       }, { durationThreshold: 40 });
 
       // Capture FCP (First Contentful Paint)
-      captureMetric('paint', function(entries) {
-        entries.forEach(function(entry) {
-          if (entry.name === 'first-contentful-paint') {
-            setMetric('FCP', Math.round(entry.startTime));
-          }
+      if (!openedInBackground) {
+        observe('paint', function(entries) {
+          entries.forEach(function(entry) {
+            if (entry.name === 'first-contentful-paint') {
+              setMetric('FCP', Math.round(entry.startTime));
+            }
+          });
         });
-      });
+      }
 
       // Capture TTFB (Time to First Byte)
       if (window.performance && window.performance.timing) {
@@ -188,17 +249,30 @@
       }
     }
 
-    // Report metrics after a short delay to ensure all are captured
-    // Use requestIdleCallback if available to avoid impacting page performance
-    if ('requestIdleCallback' in window) {
-      window.requestIdleCallback(function() {
-        reportMetrics(metrics);
+    // Report once, when the visitor leaves the page or switches away from it. That is the last
+    // moment a page can count on, and the first at which its measurements are final: the delay
+    // of an interaction (INP) does not exist until the visitor has interacted, and the largest
+    // paint and the layout shifts keep changing while the page is open. The server stores every
+    // report it receives, so a visitor who comes back and leaves again is not reported twice.
+    var reported = false;
+    function reportOnce() {
+      if (reported) {
+        return;
+      }
+      reported = true;
+      observers.forEach(function(observer) {
+        observer.finish();
       });
-    } else {
-      setTimeout(function() {
-        reportMetrics(metrics);
-      }, 3000);  // 3 second delay as fallback
+      reportMetrics(metrics);
     }
+
+    document.addEventListener('visibilitychange', function() {
+      if (document.visibilityState === 'hidden') {
+        reportOnce();
+      }
+    });
+    // Not every browser announces a page that is closing with visibilitychange
+    window.addEventListener('pagehide', reportOnce);
   }
 
   /**
@@ -208,6 +282,8 @@
    * @param {function} callback  invoked with each batch of new entries
    * @param {Object} [observeOptions]  optional extra observe() options, e.g. durationThreshold
    *   (used for "event" entries, per the Event Timing API)
+   * @returns {Object|null}  an object whose finish() ends the observation, or null when nothing
+   *   is being observed
    */
   function captureMetric(entryType, callback, observeOptions) {
     // Ask only for what this browser offers. Asked for an entry type it does not have, a browser
@@ -215,7 +291,7 @@
     // is also too old for the observe() form used below, so it is not asked for anything.
     var offered = PerformanceObserver.supportedEntryTypes;
     if (!offered || offered.indexOf(entryType) === -1) {
-      return;
+      return null;
     }
 
     try {
@@ -234,16 +310,24 @@
       }
       observer.observe(observeInit);
 
-      // Clean up observer after some time (metrics stabilize ~5s after load)
-      setTimeout(function() {
-        try {
-          observer.disconnect();
-        } catch (e) {
-          // Ignore cleanup errors
+      return {
+        // The browser hands entries over a little after they happen. takeRecords() collects the
+        // ones still waiting, so a visitor who clicks and leaves at once does not lose that click.
+        finish: function() {
+          try {
+            var waiting = observer.takeRecords();
+            if (waiting && waiting.length > 0) {
+              callback(waiting);
+            }
+            observer.disconnect();
+          } catch (e) {
+            // Nothing more to collect
+          }
         }
-      }, 5000);
+      };
     } catch (e) {
       console.warn('Failed to capture metric: ' + entryType, e);
+      return null;
     }
   }
 
