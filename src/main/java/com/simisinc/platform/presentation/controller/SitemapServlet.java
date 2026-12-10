@@ -50,6 +50,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -261,6 +262,7 @@ public class SitemapServlet extends HttpServlet {
       // LlmsTxtServlet.buildPagesSection() already applies to this same entity, for the same
       // reason: don't advertise a URL a guest would just be denied on.
       UserSession anonymousSession = new UserSession();
+      Timestamp now = new Timestamp(System.currentTimeMillis());
 
       if (pages != null) {
         for (WebPage page : pages) {
@@ -272,8 +274,12 @@ public class SitemapServlet extends HttpServlet {
           // renders every URL beneath it (e.g. "/news/*" renders each news article). The literal
           // string answers 404, so it must never reach a file that tells crawlers what to fetch.
           // PageServlet.computeCanonicalUrl() already excludes these links for the same reason.
+          // A page can hold published content and still be closed to visitors by its dates:
+          // PageServlet answers 404 before publishAt and 410 after expiresAt, and neither is part
+          // of the access check below.
           if (page != null && StringUtils.isNotBlank(page.getLink()) && !page.getLink().endsWith("/*")
               && StringUtils.isNotBlank(page.getPageXml())
+              && isInsideItsDates(page.getPublishAt(), page.getExpiresAt(), now)
               && ValidateUserAccessToWebPageCommand.hasAccess(page.getLink(), anonymousSession)) {
             String lastmod = page.getModified() != null ? formatDate(page.getModified()) : null;
             long modifiedTimestamp = page.getModified() != null ? page.getModified().getTime() : 0L;
@@ -323,11 +329,14 @@ public class SitemapServlet extends HttpServlet {
   }
 
   /**
-   * One entry per published blog post. Mirrors BlogPostSearchResultsWidget's own definition of
-   * "publicly findable" (setPublishedOnly(true) -- published IS NOT NULL) so the sitemap never
-   * disagrees with the app's own search results about what's public. No changefreq/priority is
-   * set since, unlike WebPage, BlogPost has no per-post override for either -- inventing a value
-   * here would be a guess, not real data.
+   * One entry per blog post a guest can read. The query keeps BlogPostSearchResultsWidget's
+   * definition of "publicly findable" (setPublishedOnly(true) -- published IS NOT NULL), and three
+   * more conditions are applied to each row, because published says nothing about any of them:
+   * the blog is enabled (BlogPostWidget refuses a disabled blog to everyone but an editor), the
+   * post is inside its start and end dates (the window BlogPostListWidget shows it in), and a
+   * guest can open its address (see the comment in the loop). No changefreq/priority is set
+   * since, unlike WebPage, BlogPost has no per-post override for either -- inventing a value here
+   * would be a guess, not real data.
    */
   private List<SitemapUrlEntry> blogPostEntries(String siteUrl) {
     List<SitemapUrlEntry> entries = new ArrayList<>();
@@ -341,18 +350,42 @@ public class SitemapServlet extends HttpServlet {
         // BlogPost#getLink() re-queries its Blog on every call; batch-load each referenced Blog
         // once instead, the same way WikiSearchResultsWidget avoids the equivalent N+1 for wikis
         Map<Long, Blog> blogById = new HashMap<>();
+
+        // A blog's URLs are served by a web page record like any other page --
+        // LoadWebPageCommand.loadByLink() resolves "/a-blog/a-post" to the "/a-blog/*" page -- so a
+        // post carries that page's internal flag and its role and group restrictions.
+        // wikiPageEntries() below applies this check for the same reason: don't advertise a URL a
+        // guest would just be denied on (issue #1402).
+        UserSession anonymousSession = new UserSession();
+
+        // Access is a property of the blog's route page, not of the individual post, so it is
+        // decided once per blog rather than once per post
+        Map<Long, Boolean> guestCanReachBlog = new HashMap<>();
+
+        Timestamp now = new Timestamp(System.currentTimeMillis());
+
         for (BlogPost post : posts) {
           if (post == null || StringUtils.isBlank(post.getUniqueId())) {
             continue;
           }
+          // A post with no start date has no schedule, so it is not held back here. Only a date
+          // that is set and has not arrived, or an end date that has passed, leaves a post out.
+          if (!isInsideItsDates(post.getStartDate(), post.getEndDate(), now)) {
+            continue;
+          }
           Blog blog = blogById.computeIfAbsent(post.getBlogId(), BlogRepository::findById);
-          if (blog == null) {
+          if (blog == null || !blog.getEnabled()) {
+            continue;
+          }
+          String blogPostPath = "/" + blog.getUniqueId() + "/" + post.getUniqueId();
+          if (!guestCanReachBlog.computeIfAbsent(post.getBlogId(),
+              blogId -> ValidateUserAccessToWebPageCommand.hasAccess(blogPostPath, anonymousSession))) {
             continue;
           }
           String lastmod = post.getModified() != null ? formatDate(post.getModified()) : null;
           long modifiedTimestamp = post.getModified() != null ? post.getModified().getTime() : 0L;
           entries.add(new SitemapUrlEntry(
-              escapeXml(siteUrl + "/" + blog.getUniqueId() + "/" + post.getUniqueId()), lastmod, null, null, modifiedTimestamp));
+              escapeXml(siteUrl + blogPostPath), lastmod, null, null, modifiedTimestamp));
         }
       }
     } catch (Exception e) {
@@ -455,6 +488,17 @@ public class SitemapServlet extends HttpServlet {
       LOG.warn("Error adding calendar events to sitemap: " + e.getMessage());
     }
     return entries;
+  }
+
+  /**
+   * True when now falls inside a record's dates. Either date may be unset: no opening date means
+   * the record is already open, and no closing date means it never closes.
+   */
+  static boolean isInsideItsDates(Timestamp opens, Timestamp closes, Timestamp now) {
+    if (opens != null && opens.after(now)) {
+      return false;
+    }
+    return closes == null || !closes.before(now);
   }
 
   /**

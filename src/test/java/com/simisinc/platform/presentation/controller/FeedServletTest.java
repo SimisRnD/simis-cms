@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -43,6 +45,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import com.simisinc.platform.application.admin.LoadSitePropertyCommand;
+import com.simisinc.platform.application.cms.ValidateUserAccessToWebPageCommand;
 import com.simisinc.platform.domain.model.cms.Blog;
 import com.simisinc.platform.domain.model.cms.BlogPost;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostRepository;
@@ -97,7 +100,11 @@ class FeedServletTest {
 
     try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
         MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
-        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class)) {
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      // Every blog here is open to a signed-out visitor. The tests about a blog that is not
+      // stub this themselves instead of using the shared helpers.
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(any(), any())).thenReturn(true);
       siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(properties);
       blogRepository.when(() -> BlogRepository.findByUniqueId(any())).thenReturn(blogByUniqueId);
       blogRepository.when(() -> BlogRepository.findById(org.mockito.ArgumentMatchers.anyLong()))
@@ -124,7 +131,9 @@ class FeedServletTest {
 
     try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
         MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
-        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class)) {
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(any(), any())).thenReturn(true);
       siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(siteProperties(true, true));
       blogRepository.when(() -> BlogRepository.findByUniqueId(any())).thenReturn(blog);
       blogRepository.when(() -> BlogRepository.findById(org.mockito.ArgumentMatchers.anyLong())).thenReturn(blog);
@@ -148,7 +157,9 @@ class FeedServletTest {
     when(response.getWriter()).thenReturn(new PrintWriter(body));
     try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
         MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
-        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class)) {
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(any(), any())).thenReturn(true);
       siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(siteProperties(true, true));
       blogRepository.when(() -> BlogRepository.findByUniqueId(any())).thenReturn(blog);
       blogRepository.when(() -> BlogRepository.findById(org.mockito.ArgumentMatchers.anyLong())).thenReturn(blog);
@@ -356,6 +367,117 @@ class FeedServletTest {
     runDoGet(siteProperties(true, true), "/news.xml", new ArrayList<>(), blog(1L, "news", false), null,
         response, null);
     verify(response).setStatus(HttpServletResponse.SC_NOT_FOUND);
+  }
+
+  // --- posts a signed-out visitor cannot read ---
+
+  private static final long ONE_DAY = 24L * 60L * 60L * 1000L;
+
+  private static Timestamp daysFromNow(int days) {
+    return new Timestamp(System.currentTimeMillis() + days * ONE_DAY);
+  }
+
+  @Test
+  void doGetLeavesOutAPostOutsideItsDates() throws Exception {
+    // The site's own post list (BlogPostListWidget) shows a post only from its start date until
+    // its end date. A feed carries the post's title and summary, so syndicating one earlier
+    // publishes it ahead of its date, and syndicating one later keeps publishing what the site
+    // has taken down.
+    BlogPost notYet = post(1L, "embargoed-announcement", "Embargoed Announcement");
+    notYet.setStartDate(daysFromNow(1));
+    BlogPost over = post(1L, "last-years-offer", "Last Year's Offer");
+    over.setStartDate(daysFromNow(-30));
+    over.setEndDate(daysFromNow(-1));
+    BlogPost running = post(1L, "this-months-offer", "This Month's Offer");
+    running.setStartDate(daysFromNow(-1));
+    running.setEndDate(daysFromNow(1));
+    BlogPost unscheduled = post(1L, "welcome-post", "Welcome");
+    unscheduled.setStartDate(null);
+    unscheduled.setPublished(Timestamp.valueOf("2026-03-14 09:00:00"));
+    Blog blog = blog(1L, "news", true);
+
+    String xml = runSiteWideFeed(siteProperties(true, true), List.of(notYet, over, running, unscheduled), blog);
+
+    assertFalse(xml.contains("embargoed-announcement"), "a post must not be syndicated before its start date: " + xml);
+    assertFalse(xml.contains("Embargoed Announcement"), xml);
+    assertFalse(xml.contains("last-years-offer"), "a post must not be syndicated after its end date: " + xml);
+    assertTrue(xml.contains("https://example.org/news/this-months-offer"), "a post inside its dates must still appear: " + xml);
+    assertTrue(xml.contains("https://example.org/news/welcome-post"), "a post with no start date must still appear: " + xml);
+  }
+
+  @Test
+  void doGetLeavesOutPostsOfABlogAGuestCannotOpen() throws Exception {
+    // A blog's posts are served by a web page record like any other page -- "/staff-news/a-post"
+    // resolves to the "/staff-news/*" page -- so they carry that page's internal flag and its role
+    // and group restrictions. A published post in an enabled blog says nothing about whether a
+    // signed-out visitor may read it, and a feed hands its title and summary to anyone who asks.
+    Blog staffNews = blog(1L, "staff-news", true);
+    Blog news = blog(2L, "news", true);
+    List<BlogPost> posts = List.of(
+        post(1L, "reorganization", "Reorganization"),
+        post(2L, "first-post", "First Post"),
+        post(1L, "office-move", "Office Move"));
+
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getPathInfo()).thenReturn(null);
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    StringWriter body = new StringWriter();
+    when(response.getWriter()).thenReturn(new PrintWriter(body));
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
+        MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(siteProperties(true, true));
+      blogRepository.when(() -> BlogRepository.findById(anyLong()))
+          .thenAnswer(invocation -> ((Long) invocation.getArgument(0)) == 1L ? staffNews : news);
+      blogPostRepository.when(() -> BlogPostRepository.findAll(any(), any())).thenReturn(posts);
+      // Answered only for a signed-out session: the question is what a guest may read, whoever
+      // happens to be requesting the feed. Anything else gets the mock's default, false.
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/news/*"),
+          argThat(session -> session != null && !session.isLoggedIn()))).thenReturn(true);
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/staff-news/*"), any())).thenReturn(false);
+
+      new FeedServlet().doGet(request, response);
+
+      // Access belongs to the blog's page, not to each post, so it is asked once per blog
+      access.verify(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/staff-news/*"), any()));
+    }
+
+    String xml = body.toString();
+    assertTrue(xml.contains("https://example.org/news/first-post"), "a blog a guest can open must still appear: " + xml);
+    assertFalse(xml.contains("staff-news"), "a blog a guest cannot open must not be syndicated: " + xml);
+    assertFalse(xml.contains("Reorganization"), xml);
+    assertFalse(xml.contains("Office Move"), xml);
+  }
+
+  @Test
+  void doGet404sForAPerBlogFeedNamingABlogAGuestCannotOpen() throws Exception {
+    // The same answer a disabled blog gets. An empty feed would still carry the blog's name.
+    Blog staffNews = blog(1L, "staff-news", true);
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getPathInfo()).thenReturn("/staff-news");
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    StringWriter body = new StringWriter();
+    when(response.getWriter()).thenReturn(new PrintWriter(body));
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
+        MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(siteProperties(true, true));
+      blogRepository.when(() -> BlogRepository.findByUniqueId("staff-news")).thenReturn(staffNews);
+      blogRepository.when(() -> BlogRepository.findById(anyLong())).thenReturn(staffNews);
+      blogPostRepository.when(() -> BlogPostRepository.findAll(any(), any()))
+          .thenReturn(List.of(post(1L, "reorganization", "Reorganization")));
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/staff-news/*"), any())).thenReturn(false);
+
+      new FeedServlet().doGet(request, response);
+    }
+
+    verify(response).setStatus(HttpServletResponse.SC_NOT_FOUND);
+    assertEquals("", body.toString(), "nothing about the blog may be written");
+    verify(response, never()).setHeader(eq("Cache-Control"), org.mockito.ArgumentMatchers.anyString());
   }
 
   @Test

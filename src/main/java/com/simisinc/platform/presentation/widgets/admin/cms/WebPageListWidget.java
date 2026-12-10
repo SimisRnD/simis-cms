@@ -25,6 +25,7 @@ import com.simisinc.platform.domain.model.cms.MenuItem;
 import com.simisinc.platform.domain.model.cms.MenuTab;
 import com.simisinc.platform.domain.model.cms.WebPage;
 import com.simisinc.platform.infrastructure.cache.PublishEventCachePurgeHandler;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageHitRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.WebPageSpecification;
@@ -508,8 +509,13 @@ public class WebPageListWidget extends GenericWidget {
       boolean removed;
       String failureDetails = null;
       try {
+        // Asked while the page still exists: only a page visitors could open is reported as gone
+        boolean reportRemoval = IndexNowNotifier.shouldReportRemoval(webPage);
         WebPageRepository.remove(webPage);
         PublishEventCachePurgeHandler.onPageDeleted(webPage.getLink());
+        if (reportRemoval) {
+          IndexNowNotifier.onPageDeleted(webPage.getLink());
+        }
         removed = true;
       } catch (Exception e) {
         removed = false;
