@@ -419,6 +419,50 @@ class SitemapServletTest {
     }
   }
 
+  private static final long ONE_DAY = 24L * 60L * 60L * 1000L;
+
+  private static Timestamp daysFromNow(int days) {
+    return new Timestamp(System.currentTimeMillis() + days * ONE_DAY);
+  }
+
+  @Test
+  void doGetExcludesAScheduledPageBeforeItsPublishDate() throws Exception {
+    // A page can hold published content and still be scheduled: PageServlet answers 404 to a
+    // visitor until publishAt arrives, so listing it here would hand crawlers a dead link and
+    // announce the page ahead of its date.
+    WebPage scheduled = webPage("/spring-launch", null, null);
+    scheduled.setPublishAt(daysFromNow(1));
+    WebPage alreadyOut = webPage("/winter-launch", null, null);
+    alreadyOut.setPublishAt(daysFromNow(-1));
+    List<WebPage> pages = new ArrayList<>();
+    pages.add(scheduled);
+    pages.add(alreadyOut);
+
+    String body = runDoGet(siteProperties(true, true), pages, new ArrayList<>());
+
+    assertFalse(body.contains("spring-launch"), "a page must not be listed before its publish date: " + body);
+    assertTrue(body.contains("<loc>https://example.org/winter-launch</loc>"),
+        "a page whose publish date has passed must still appear: " + body);
+  }
+
+  @Test
+  void doGetExcludesAPageAfterItsExpiryDate() throws Exception {
+    // PageServlet answers 410 Gone to a visitor once expiresAt has passed
+    WebPage expired = webPage("/summer-event", null, null);
+    expired.setExpiresAt(daysFromNow(-1));
+    WebPage stillRunning = webPage("/autumn-event", null, null);
+    stillRunning.setExpiresAt(daysFromNow(1));
+    List<WebPage> pages = new ArrayList<>();
+    pages.add(expired);
+    pages.add(stillRunning);
+
+    String body = runDoGet(siteProperties(true, true), pages, new ArrayList<>());
+
+    assertFalse(body.contains("summer-event"), "a page must not be listed after its expiry date: " + body);
+    assertTrue(body.contains("<loc>https://example.org/autumn-event</loc>"),
+        "a page that has not expired yet must still appear: " + body);
+  }
+
   private static BlogPost blogPost(long blogId, String uniqueId, Timestamp modified) {
     BlogPost post = new BlogPost();
     post.setBlogId(blogId);
@@ -428,8 +472,13 @@ class SitemapServletTest {
   }
 
   private static Blog blog(String uniqueId) {
+    return blog(uniqueId, true);
+  }
+
+  private static Blog blog(String uniqueId, boolean enabled) {
     Blog blog = new Blog();
     blog.setUniqueId(uniqueId);
+    blog.setEnabled(enabled);
     return blog;
   }
 
@@ -526,6 +575,97 @@ class SitemapServletTest {
     String body = runDoGetWithBlogAndWiki(posts, new HashMap<>(), new ArrayList<>(), new HashMap<>());
 
     assertFalse(body.contains("orphaned-post"), "a post whose Blog can't be resolved must not be linked: " + body);
+  }
+
+  @Test
+  void doGetOmitsBlogPostsFromADisabledBlog() throws Exception {
+    // BlogPostWidget refuses a disabled blog to everyone but an editor, so none of its posts
+    // can be opened by the visitors and crawlers this file is written for
+    List<BlogPost> posts = new ArrayList<>();
+    posts.add(blogPost(1L, "retired-post", Timestamp.valueOf("2026-03-15 12:30:00")));
+    posts.add(blogPost(2L, "welcome-post", Timestamp.valueOf("2026-03-15 12:30:00")));
+    Map<Long, Blog> blogById = new HashMap<>();
+    blogById.put(1L, blog("old-news", false));
+    blogById.put(2L, blog("news"));
+
+    String body = runDoGetWithBlogAndWiki(posts, blogById, new ArrayList<>(), new HashMap<>());
+
+    assertFalse(body.contains("retired-post"), "posts in a disabled blog must not appear in the sitemap: " + body);
+    assertTrue(body.contains("<loc>https://example.org/news/welcome-post</loc>"),
+        "posts in an enabled blog must still appear: " + body);
+  }
+
+  @Test
+  void doGetOmitsABlogPostOutsideItsDates() throws Exception {
+    // The site's own post list (BlogPostListWidget) shows a post only from its start date until
+    // its end date. The sitemap must not announce one earlier, or keep announcing one after.
+    BlogPost notYet = blogPost(1L, "embargoed-announcement", Timestamp.valueOf("2026-03-15 12:30:00"));
+    notYet.setStartDate(daysFromNow(1));
+    BlogPost over = blogPost(1L, "last-years-offer", Timestamp.valueOf("2026-03-15 12:30:00"));
+    over.setStartDate(daysFromNow(-30));
+    over.setEndDate(daysFromNow(-1));
+    BlogPost running = blogPost(1L, "this-months-offer", Timestamp.valueOf("2026-03-15 12:30:00"));
+    running.setStartDate(daysFromNow(-1));
+    running.setEndDate(daysFromNow(1));
+    BlogPost undated = blogPost(1L, "welcome-post", Timestamp.valueOf("2026-03-15 12:30:00"));
+    List<BlogPost> posts = new ArrayList<>();
+    posts.add(notYet);
+    posts.add(over);
+    posts.add(running);
+    posts.add(undated);
+    Map<Long, Blog> blogById = new HashMap<>();
+    blogById.put(1L, blog("news"));
+
+    String body = runDoGetWithBlogAndWiki(posts, blogById, new ArrayList<>(), new HashMap<>());
+
+    assertFalse(body.contains("embargoed-announcement"), "a post must not be listed before its start date: " + body);
+    assertFalse(body.contains("last-years-offer"), "a post must not be listed after its end date: " + body);
+    assertTrue(body.contains("<loc>https://example.org/news/this-months-offer</loc>"),
+        "a post inside its dates must still appear: " + body);
+    assertTrue(body.contains("<loc>https://example.org/news/welcome-post</loc>"),
+        "a post with no dates set must still appear: " + body);
+  }
+
+  @Test
+  void doGetExcludesABlogAGuestCannotAccess() throws Exception {
+    // Same gap #1402 closed for wikis. A blog's posts are served by a web page record like any
+    // other page -- "/staff-news/a-post" resolves to the "/staff-news/*" page -- so they carry that
+    // page's internal flag and its role and group restrictions. A published post in an enabled
+    // blog says nothing about whether a guest may open it.
+    List<BlogPost> posts = new ArrayList<>();
+    posts.add(blogPost(1L, "reorganization", Timestamp.valueOf("2026-03-15 12:30:00")));
+    posts.add(blogPost(2L, "welcome-post", Timestamp.valueOf("2026-03-15 12:30:00")));
+    Map<Long, Blog> blogById = new HashMap<>();
+    blogById.put(1L, blog("staff-news"));
+    blogById.put(2L, blog("news"));
+
+    HttpServletRequest request = mock(HttpServletRequest.class);
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    StringWriter body = new StringWriter();
+    when(response.getWriter()).thenReturn(new PrintWriter(body));
+
+    try (MockedStatic<LoadSitePropertyCommand> siteProps = mockStatic(LoadSitePropertyCommand.class);
+        MockedStatic<WebPageRepository> webPageRepository = mockStatic(WebPageRepository.class);
+        MockedStatic<ItemRepository> itemRepository = mockStatic(ItemRepository.class);
+        MockedStatic<BlogPostRepository> blogPostRepository = mockStatic(BlogPostRepository.class);
+        MockedStatic<BlogRepository> blogRepository = mockStatic(BlogRepository.class);
+        MockedStatic<ValidateUserAccessToWebPageCommand> access = mockStatic(ValidateUserAccessToWebPageCommand.class)) {
+      siteProps.when(() -> LoadSitePropertyCommand.loadAsMap("site")).thenReturn(siteProperties(true, true));
+      webPageRepository.when(() -> WebPageRepository.findAll(any(), any())).thenReturn(new ArrayList<>());
+      itemRepository.when(() -> ItemRepository.findAll(any(), any())).thenReturn(new ArrayList<>());
+      blogPostRepository.when(() -> BlogPostRepository.findAll(any(), any())).thenReturn(posts);
+      blogRepository.when(() -> BlogRepository.findById(anyLong()))
+          .thenAnswer(invocation -> blogById.get((Long) invocation.getArgument(0)));
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/staff-news/reorganization"), any())).thenReturn(false);
+      access.when(() -> ValidateUserAccessToWebPageCommand.hasAccess(eq("/news/welcome-post"), any())).thenReturn(true);
+
+      new SitemapServlet().doGet(request, response);
+    }
+
+    assertTrue(body.toString().contains("<loc>https://example.org/news/welcome-post</loc>"),
+        "a blog a guest can open must still appear: " + body);
+    assertFalse(body.toString().contains("staff-news"),
+        "a blog a guest cannot reach must not be disclosed via the public sitemap: " + body);
   }
 
   @Test
