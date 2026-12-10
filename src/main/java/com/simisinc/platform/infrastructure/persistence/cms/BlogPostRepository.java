@@ -68,6 +68,22 @@ public class BlogPostRepository {
           .addIfExists("post_id = ?", specification.getId(), -1)
           .addIfExists("blog_id = ?", specification.getBlogId(), -1)
           .addIfExists("post_unique_id = ?", specification.getUniqueId());
+      if (specification.getBlogIdList() != null) {
+        if (specification.getBlogIdList().isEmpty()) {
+          where.add("1 = 0");
+        } else {
+          // One placeholder per id, bound as PreparedStatement parameters (same pattern as
+          // WikiPageRepository's wikiIdList) -- never concatenated into the SQL text
+          StringBuilder placeholders = new StringBuilder();
+          for (int i = 0; i < specification.getBlogIdList().size(); i++) {
+            if (i > 0) {
+              placeholders.append(",");
+            }
+            placeholders.append("?");
+          }
+          where.add("blog_id IN (" + placeholders + ")", specification.getBlogIdList().toArray(new Long[0]));
+        }
+      }
       if (specification.getPublishedOnly() != DataConstants.UNDEFINED) {
         if (specification.getPublishedOnly() == DataConstants.TRUE) {
           where.add("published IS NOT NULL");
@@ -94,6 +110,11 @@ public class BlogPostRepository {
           // Show the ones which are active
           where.add("start_date <= NOW()");
         }
+      }
+      // The null-tolerant form of the start-date filter above: a post with no start date has no
+      // schedule and is kept; only one whose start date has not arrived is left out
+      if (specification.isExcludeScheduledForLater()) {
+        where.add("(start_date IS NULL OR start_date <= NOW())");
       }
       if (specification.getIsWithinEndDate() != DataConstants.UNDEFINED) {
         if (specification.getIsWithinEndDate() == DataConstants.TRUE) {

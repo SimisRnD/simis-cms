@@ -31,6 +31,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -397,6 +398,77 @@ class BlogPostRepositoryTest {
     BlogPostRepository.add(fromAuthor2);
 
     assertEquals(2, BlogPostRepository.findAll(new BlogPostSpecification(), null).size());
+  }
+
+  private static final long ONE_DAY = 24L * 60L * 60L * 1000L;
+
+  private static List<String> uniqueIdsOf(List<BlogPost> posts) {
+    List<String> uniqueIds = new ArrayList<>();
+    for (BlogPost post : posts) {
+      uniqueIds.add(post.getUniqueId());
+    }
+    java.util.Collections.sort(uniqueIds);
+    return uniqueIds;
+  }
+
+  @Test
+  void excludeScheduledForLaterDropsOnlyAPostWhoseStartDateHasNotArrived() {
+    long blogId = addBlog();
+    BlogPostRepository.add(newPost(blogId, "no-schedule"));
+    BlogPost alreadyOut = newPost(blogId, "already-out");
+    alreadyOut.setStartDate(new Timestamp(System.currentTimeMillis() - ONE_DAY));
+    BlogPostRepository.add(alreadyOut);
+    BlogPost scheduled = newPost(blogId, "scheduled");
+    scheduled.setStartDate(new Timestamp(System.currentTimeMillis() + ONE_DAY));
+    BlogPostRepository.add(scheduled);
+
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setExcludeScheduledForLater(true);
+
+    assertEquals(List.of("already-out", "no-schedule"),
+        uniqueIdsOf(BlogPostRepository.findAll(specification, null)));
+  }
+
+  @Test
+  void aBlogIdListRestrictsTheQueryToThoseBlogs() {
+    long news = addBlog();
+    long staffNews = addBlog();
+    long events = addBlog();
+    BlogPostRepository.add(newPost(news, "in-news"));
+    BlogPostRepository.add(newPost(staffNews, "in-staff-news"));
+    BlogPostRepository.add(newPost(events, "in-events"));
+
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setBlogIdList(List.of(news, events));
+
+    assertEquals(List.of("in-events", "in-news"),
+        uniqueIdsOf(BlogPostRepository.findAll(specification, null)));
+  }
+
+  @Test
+  void anEmptyBlogIdListMatchesNothingRatherThanEverything() {
+    long blogId = addBlog();
+    BlogPostRepository.add(newPost(blogId, "a-post"));
+
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setBlogIdList(List.of());
+
+    assertTrue(BlogPostRepository.findAll(specification, null).isEmpty());
+  }
+
+  @Test
+  void aBlogIdOutsideTheBlogIdListReturnsNothing() {
+    // A search scoped to one blog (blogId) for a visitor who cannot open it (blogIdList)
+    long news = addBlog();
+    long staffNews = addBlog();
+    BlogPostRepository.add(newPost(news, "in-news"));
+    BlogPostRepository.add(newPost(staffNews, "in-staff-news"));
+
+    BlogPostSpecification specification = new BlogPostSpecification();
+    specification.setBlogId(staffNews);
+    specification.setBlogIdList(List.of(news));
+
+    assertTrue(BlogPostRepository.findAll(specification, null).isEmpty());
   }
 
   private static BlogPost newPost(long blogId, String uniqueId) {
