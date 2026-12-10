@@ -207,20 +207,31 @@
    * @param {string} entryType   the PerformanceObserver entry type to observe
    * @param {function} callback  invoked with each batch of new entries
    * @param {Object} [observeOptions]  optional extra observe() options, e.g. durationThreshold
-   *   (used for "event" entries, per the Event Timing API). durationThreshold is only
-   *   recognized by the single-type observe() form (`type`), not the multi-type `entryTypes`
-   *   form used for every other metric here, so the init object is built accordingly.
+   *   (used for "event" entries, per the Event Timing API)
    */
   function captureMetric(entryType, callback, observeOptions) {
+    // Ask only for what this browser offers. Asked for an entry type it does not have, a browser
+    // writes a warning to the console of the visitor's page. One too old to list what it offers
+    // is also too old for the observe() form used below, so it is not asked for anything.
+    var offered = PerformanceObserver.supportedEntryTypes;
+    if (!offered || offered.indexOf(entryType) === -1) {
+      return;
+    }
+
     try {
       var observer = new PerformanceObserver(function(list) {
         callback(list.getEntries());
       });
 
-      // Capture entries that have already fired and those that fire in the future
-      var observeInit = (observeOptions && typeof observeOptions.durationThreshold === 'number')
-        ? { type: entryType, buffered: true, durationThreshold: observeOptions.durationThreshold }
-        : { entryTypes: [entryType], buffered: true };
+      // Capture entries that have already fired and those that fire in the future. This script
+      // loads at the end of the page, so the first paint can be among the ones that already
+      // fired. "buffered" is what delivers those, and it is honored only by the single-type form
+      // ("type"). Given "entryTypes" instead, the browser ignores the flag and warns in the
+      // console on every call.
+      var observeInit = { type: entryType, buffered: true };
+      if (observeOptions && typeof observeOptions.durationThreshold === 'number') {
+        observeInit.durationThreshold = observeOptions.durationThreshold;
+      }
       observer.observe(observeInit);
 
       // Clean up observer after some time (metrics stabilize ~5s after load)
