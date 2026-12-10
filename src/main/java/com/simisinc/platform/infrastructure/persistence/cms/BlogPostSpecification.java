@@ -19,6 +19,7 @@ package com.simisinc.platform.infrastructure.persistence.cms;
 import com.simisinc.platform.presentation.controller.DataConstants;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 
 /**
  * Properties for querying objects from the blog post repository
@@ -30,6 +31,9 @@ public class BlogPostSpecification {
 
   private long id = -1L;
   private long blogId = -1L;
+  // Restricts the query to these blogs. null means no restriction; an empty collection matches
+  // nothing, so a caller that resolved "no blog is visible" cannot fall back to "every blog".
+  private Collection<Long> blogIdList = null;
   private String uniqueId = null;
   private int publishedOnly = DataConstants.UNDEFINED;
   // issue #427: mirrors CalendarEventSpecification's archivedOnly exactly -- UNDEFINED includes
@@ -41,6 +45,9 @@ public class BlogPostSpecification {
   private int excludedFromFeed = DataConstants.UNDEFINED;
   private int startDateIsBeforeNow = DataConstants.UNDEFINED;
   private int isWithinEndDate = DataConstants.UNDEFINED;
+  // Leaves out a post whose start date has not arrived. Unlike startDateIsBeforeNow, which also
+  // drops a post that has no start date at all, this keeps it: no start date means no schedule.
+  private boolean excludeScheduledForLater = false;
   // issue #426 (editorial calendar): matches a post whose startDate OR endDate falls within
   // [startingDateRange, endingDateRange) -- BlogPost has no publishAt/expiresAt columns (unlike
   // WebPage); startDate/endDate are this entity's real scheduling-equivalent fields (startDate
@@ -184,6 +191,22 @@ public class BlogPostSpecification {
 
   public void setCreatedBy(long createdBy) {
     this.createdBy = createdBy;
+  }
+
+  public Collection<Long> getBlogIdList() {
+    return blogIdList;
+  }
+
+  public void setBlogIdList(Collection<Long> blogIdList) {
+    this.blogIdList = blogIdList;
+  }
+
+  public boolean isExcludeScheduledForLater() {
+    return excludeScheduledForLater;
+  }
+
+  public void setExcludeScheduledForLater(boolean excludeScheduledForLater) {
+    this.excludeScheduledForLater = excludeScheduledForLater;
   }
 
   public boolean isUndatedOnly() {

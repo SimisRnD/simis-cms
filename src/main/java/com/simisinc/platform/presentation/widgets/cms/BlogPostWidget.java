@@ -33,6 +33,7 @@ import com.simisinc.platform.presentation.widgets.GenericWidget;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.URI;
+import java.sql.Timestamp;
 
 /**
  * Description
@@ -160,7 +161,23 @@ public class BlogPostWidget extends GenericWidget {
         !(context.hasRole("admin") || context.hasRole("content-manager"))) {
       return null;
     }
+    // A start date in the future is a schedule: the editor offers it as "Display starting at a
+    // specific date/time", and the post lists hold the post back until then. Published says only
+    // that the author finished it, so without this check a scheduled post could be read ahead of
+    // its date by anyone who had, or guessed, its address.
+    //
+    // The end date is deliberately not checked. A past end date takes a post out of the lists
+    // while its address keeps working, so links already shared keep resolving.
+    if (isBeforeItsStartDate(blogPost) &&
+        !(context.hasRole("admin") || context.hasRole("content-manager"))) {
+      return null;
+    }
     return blogPost;
+  }
+
+  /** True when the post has a start date and it has not arrived. No start date means no schedule. */
+  private static boolean isBeforeItsStartDate(BlogPost blogPost) {
+    return blogPost.getStartDate() != null && blogPost.getStartDate().after(new Timestamp(System.currentTimeMillis()));
   }
 
   public WidgetContext post(WidgetContext context) {

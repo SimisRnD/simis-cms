@@ -24,12 +24,14 @@ import org.apache.commons.lang3.StringUtils;
 import com.simisinc.platform.application.cms.HtmlCommand;
 import com.simisinc.platform.application.cms.LoadBlogCommand;
 import com.simisinc.platform.application.cms.SearchAnalyticsCommand;
+import com.simisinc.platform.application.cms.ValidateUserAccessToWebPageCommand;
 import com.simisinc.platform.domain.model.cms.Blog;
 import com.simisinc.platform.domain.model.cms.BlogPost;
 import com.simisinc.platform.domain.model.cms.SearchResult;
 import com.simisinc.platform.infrastructure.database.DataConstraints;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostRepository;
 import com.simisinc.platform.infrastructure.persistence.cms.BlogPostSpecification;
+import com.simisinc.platform.infrastructure.persistence.cms.BlogRepository;
 import com.simisinc.platform.presentation.controller.RequestConstants;
 import com.simisinc.platform.presentation.controller.WidgetContext;
 import com.simisinc.platform.presentation.widgets.GenericWidget;
@@ -69,6 +71,28 @@ public class BlogPostSearchResultsWidget extends GenericWidget {
     BlogPostSpecification specification = new BlogPostSpecification();
     specification.setPublishedOnly(true);
     specification.setSearchTerm(query);
+
+    // A result shows a post's title, its summary and an excerpt of its body, so search may only
+    // return a post this visitor could open. Published is not that test on its own. All of it is
+    // applied in the query rather than to the rows it returns, so the result count and the paging
+    // never reflect a post the visitor is not shown.
+    if (!(context.hasRole("admin") || context.hasRole("content-manager"))) {
+      // Issue #427: an archived post is offline for the public
+      specification.setArchivedOnly(false);
+      // A start date in the future is a schedule. A post with no start date has none, and stays.
+      specification.setExcludeScheduledForLater(true);
+    }
+    // Only the blogs this visitor could open
+    List<Long> visibleBlogIds = new ArrayList<>();
+    List<Blog> blogList = BlogRepository.findAll();
+    if (blogList != null) {
+      for (Blog thisBlog : blogList) {
+        if (canViewBlog(context, thisBlog)) {
+          visibleBlogIds.add(thisBlog.getId());
+        }
+      }
+    }
+    specification.setBlogIdList(visibleBlogIds);
 
     // Issue #633: optionally scope results to a single blog. Unlike BlogPostListWidget's
     // required blogUniqueId preference, this one is opt-in -- a site-wide search-results widget
@@ -119,5 +143,23 @@ public class BlogPostSearchResultsWidget extends GenericWidget {
     // Show the JSP
     context.setJsp(JSP);
     return context;
+  }
+
+  /**
+   * Whether this visitor could open the blog's posts, by the same two rules that govern reading
+   * one: BlogPostWidget hides a disabled blog from everyone but an editor, and a blog's posts are
+   * served by its route web page ("/" + uniqueId + "/*"), whose role, group and internal-page
+   * restrictions apply to every post beneath it. WikiSearchResultsWidget applies the same pair of
+   * rules to wikis. The check is run for the actual visitor, so an admin still finds what an
+   * admin can open.
+   */
+  static boolean canViewBlog(WidgetContext context, Blog blog) {
+    if (blog == null || StringUtils.isBlank(blog.getUniqueId())) {
+      return false;
+    }
+    if (!blog.getEnabled() && !(context.hasRole("admin") || context.hasRole("content-manager"))) {
+      return false;
+    }
+    return ValidateUserAccessToWebPageCommand.hasAccess("/" + blog.getUniqueId() + "/*", context.getUserSession());
   }
 }

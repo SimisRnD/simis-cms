@@ -29,12 +29,20 @@ import com.azure.core.credential.TokenRequestContext;
 import com.azure.identity.DefaultAzureCredentialBuilder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.simisinc.platform.domain.model.cms.WebPage;
+import com.simisinc.platform.infrastructure.indexnow.IndexNowNotifier;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
 /**
  * Handles page publish/unpublish events to trigger Azure Front Door cache purge.
+ *
+ * Every page publish and update in the application funnels through onPagePublished and
+ * onPageUpdated below, so they also hand the same event to {@link IndexNowNotifier}, which tells
+ * search engines about the change. That notifier queues and returns immediately, decides for
+ * itself whether the page is public, and is a no-op unless INDEXNOW_KEY is set. A delete is not
+ * passed on from here: whether a deleted page was public has to be asked before it is removed,
+ * so the two callers that delete a page do that themselves.
  *
  * When a page is published, modified, or deleted, this handler:
  * 1. Collects affected URLs (the page itself)
@@ -113,6 +121,7 @@ public class PublishEventCachePurgeHandler {
     LOG.info("Page published: " + pageUrl + "; triggering cache purge...");
 
     purgeUrls(new String[]{pageUrl});
+    IndexNowNotifier.onPageSaved(webPage);
   }
 
   /**
@@ -129,6 +138,7 @@ public class PublishEventCachePurgeHandler {
     LOG.info("Page updated: " + pageUrl + "; triggering cache purge...");
 
     purgeUrls(new String[]{pageUrl});
+    IndexNowNotifier.onPageSaved(webPage);
   }
 
   /**

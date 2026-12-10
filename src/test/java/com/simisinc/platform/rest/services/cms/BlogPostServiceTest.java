@@ -183,6 +183,62 @@ class BlogPostServiceTest {
   }
 
   @Test
+  void getReturns404ForAPublishedPostBeforeItsStartDate() {
+    // A start date in the future is a schedule: the post is not public until then, here or on
+    // the post page.
+    ServiceContext context = contextFor("news", "embargoed-announcement");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("embargoed-announcement");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() + 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "embargoed-announcement")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(404, response.getStatus());
+    }
+  }
+
+  @Test
+  void getReturns200ForAPostBeforeItsStartDateWhenCallerIsAnAdmin() {
+    ServiceContext context = adminContextFor("news", "embargoed-announcement");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("embargoed-announcement");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() + 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "embargoed-announcement")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
+  void getReturns200ForAPublishedPostWhoseStartDateHasPassed() {
+    ServiceContext context = contextFor("news", "hello-world");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("hello-world");
+    post.setStartDate(new Timestamp(System.currentTimeMillis() - 86_400_000L));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "hello-world")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
   void getReturns200ForAPublishedCurrentPost() {
     ServiceContext context = contextFor("news", "hello-world");
     Blog blog = enabledBlog(9L);
@@ -199,6 +255,46 @@ class BlogPostServiceTest {
       BlogPostResponse data = (BlogPostResponse) response.getData();
       assertEquals("hello-world", data.getUniqueId());
       assertEquals("A Post", data.getTitle());
+    }
+  }
+
+  // Issue #427: an archived post is offline for the public. The post page refuses one to anyone
+  // but an editor, and this endpoint reads the same record.
+
+  @Test
+  void getReturns404ForAnArchivedPost() {
+    ServiceContext context = contextFor("news", "withdrawn-post");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("withdrawn-post");
+    post.setArchived(new Timestamp(System.currentTimeMillis() - 1000));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "withdrawn-post")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(404, response.getStatus());
+    }
+  }
+
+  @Test
+  void getReturns200ForAnArchivedPostWhenCallerIsAnAdmin() {
+    // An editor still needs to reach an archived post to manage it, as on the post page
+    ServiceContext context = adminContextFor("news", "withdrawn-post");
+    Blog blog = enabledBlog(9L);
+    BlogPost post = publishedPost("withdrawn-post");
+    post.setArchived(new Timestamp(System.currentTimeMillis() - 1000));
+
+    try (MockedStatic<BlogRepository> blogRepo = mockStatic(BlogRepository.class);
+        MockedStatic<BlogPostRepository> postRepo = mockStatic(BlogPostRepository.class)) {
+      blogRepo.when(() -> BlogRepository.findByUniqueId("news")).thenReturn(blog);
+      postRepo.when(() -> BlogPostRepository.findByUniqueId(9L, "withdrawn-post")).thenReturn(post);
+
+      ServiceResponse response = new BlogPostService().get(context);
+
+      assertEquals(200, response.getStatus());
     }
   }
 }
