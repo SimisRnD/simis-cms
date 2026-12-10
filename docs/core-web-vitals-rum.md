@@ -12,7 +12,7 @@ SimIS CMS measures how quickly pages load and respond for real visitors, and sho
 | Metric | What it measures | Good | Needs improvement | Poor |
 | --- | --- | --- | --- | --- |
 | **LCP**, Largest Contentful Paint | Time until the largest element on the page is drawn | Up to 2.5 s | Up to 4 s | Over 4 s |
-| **CLS**, Cumulative Layout Shift | How much the layout moves while the page loads | Up to 0.1 | Up to 0.25 | Over 0.25 |
+| **CLS**, Cumulative Layout Shift | How much the layout moves unexpectedly while the page is open | Up to 0.1 | Up to 0.25 | Over 0.25 |
 | **INP**, Interaction to Next Paint | Delay between a click or key press and the page responding | Up to 200 ms | Up to 500 ms | Over 500 ms |
 | **FCP**, First Contentful Paint | Time until the first content appears | Up to 1.8 s | Up to 3 s | Over 3 s |
 | **TTFB**, Time to First Byte | Time until the server starts to answer | Up to 600 ms | Up to 1.8 s | Over 1.8 s |
@@ -20,10 +20,19 @@ SimIS CMS measures how quickly pages load and respond for real visitors, and sho
 ## How it works
 
 1. Public pages load a small script, `web-vitals-collector.js`. It uses the browser's `PerformanceObserver` API and has no external dependencies.
-2. Once the page has loaded and the browser is idle, the script posts the metrics that have settled to `/rum/vitals`. It uses `navigator.sendBeacon()`, so the request survives the visitor leaving the page.
+2. When the visitor leaves the page, or switches to another tab or app, the script posts what it measured to `/rum/vitals`. It does this once for each page view, and uses `navigator.sendBeacon()`, so the request survives the page closing.
 3. The server stores one row per metric in the `web_vitals` table.
 4. A nightly job works out the 50th, 75th and 95th percentile for each page and metric and stores them in `web_vitals_aggregates`.
 5. The dashboard reads those nightly results.
+
+## What a report covers
+
+A report holds what was measured from the moment the page opened until the visitor left it:
+
+- **LCP** is the last largest paint the browser recorded. The browser revises it as larger content appears.
+- **CLS** is the worst burst of layout shifts during the visit, not the total. Shifts less than a second apart count as one burst, and a burst is cut off at five seconds. A shift that follows the visitor's own click or key press is not counted.
+- **INP** is the slowest click, tap or key press of the visit. A visit with no interaction reports no INP.
+- A page opened in a background tab reports no LCP or FCP. A browser does not draw a page nobody is looking at, so those times would measure how long the tab waited.
 
 ## Where to see the results
 
@@ -88,7 +97,7 @@ The nightly percentiles are calculated at 23:00, server time.
 
 1. **Wait a night.** The dashboard reads results the nightly job produces.
 2. **Check the script loads.** View the source of a public page while signed out and look for `web-vitals-collector.js`. If it is missing, one of the conditions under "When measurements are collected" is not met for you. Your own browser may be sending Do Not Track.
-3. **Check the request.** In the browser's developer tools, on the Network tab, filter for `/rum/vitals`. A working request answers `204`. A `429` means the address has used its allowance; see "Limits on what is accepted".
+3. **Check the request.** The report is sent when you leave the page. In the browser's developer tools, on the Network tab, turn on **Preserve log** and filter for `/rum/vitals`, then switch to another tab or follow a link. A working request answers `204`. A `429` means the address has used its allowance; see "Limits on what is accepted".
 4. **Check the table.** `SELECT COUNT(*) FROM web_vitals WHERE created_at > NOW() - INTERVAL '1 hour';`
 
 ### Every page is rated poor
