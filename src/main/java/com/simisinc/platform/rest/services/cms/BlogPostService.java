@@ -58,7 +58,12 @@ public class BlogPostService {
     }
 
     BlogPost blogPost = BlogPostRepository.findByUniqueId(blog.getId(), postUniqueId);
-    if (blogPost == null || !isVisible(blogPost, context)) {
+    // Issue #427: an archived post is offline for the public. findByUniqueId never considers the
+    // archived column, so it has to be checked here, as the post page does. An admin or content
+    // manager can still read one to manage it.
+    boolean archivedForCaller = blogPost != null && blogPost.getArchived() != null
+        && !(context.hasRole("admin") || context.hasRole("content-manager"));
+    if (blogPost == null || archivedForCaller || !isVisible(blogPost, context)) {
       ServiceResponse response = new ServiceResponse(404);
       response.getError().put("title", "Post was not found");
       return response;
