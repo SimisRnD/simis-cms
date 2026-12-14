@@ -1,7 +1,7 @@
 e07e4e7bcc9bfea352fccf323a280f45c3e7274ae484ed2db71837ab69ad83a7  lib/build/argon2/argon2-jvm-2.12.jar
 faa8169a2cf75067467592342d6d196334410d3ac7029a55dd3ba50e191bb2ad  lib/build/argon2/argon2-jvm-nolibs-2.12.jar
 4fb141dd8ef6b0585ffceea4bc49602fbc6312fa977e2c488794ea3e6aafecae  lib/build/argon2/jna-5.19.1.jar
-4f128671b71b874f1a8581ee8ad2906fbe3922df052674d3648c9af33ae6669a  lib/build/azure/azure-core-1.61.0.jar
+a04b96055ca5688e8d7c3c53bb2133a9437ebc75fa8266efdbc90ce6ec197f58  lib/build/azure/azure-core-1.62.0.jar
 86ad026e70d16ad2e36788b916aa658655a64f3fc4664535bae67bc1c267aa95  lib/build/azure/azure-core-http-okhttp-1.15.0.jar
 23a894e499d55f672a2b3ec313e862736b50a678812ea49ad5dae38690d01dbe  lib/build/azure/azure-identity-1.19.0.jar
 bad21d5eb306d82b85951b58a1d9e501a9b09970e452bee6d4d445fd5a91c519  lib/build/azure/azure-json-1.5.1.jar
