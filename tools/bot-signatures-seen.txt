@@ -1502,3 +1502,35 @@ PRTG Network Monitor
 GeedoShopProductFinder
 WatchForBot
 Ottabot
+9bot\/
+^RiverBot
+AIManagedAgents-Agent
+AIReadableBot
+AIWebIndex
+Anubis-OGTag-Fetcher
+Azure Traffic Manager
+ContentSquare Static Resource Scraper
+CookieRocksBot
+Dcard-link-preview-bot
+DigitalOcean Uptime Probe
+EchelonGraphBot
+EnfiladeBot
+Feedfetcher-Google|FeedFetcher-Google;
+Fluxerbot
+GoDaddy-UptimeMonitoring
+Google-GeminiNotebook
+HatchFeed
+ibou-search
+InfoSifter
+InstaWP
+IsonAI-User
+IsonSearchBot
+KeenableBot
+ListGemBot
+NVIDIABOT
+OAI-AdsBot
+PageFreezer
+ScooterZA
+SeltzSitemapFetcher
+Shareaholic
+WordPress\.com;
