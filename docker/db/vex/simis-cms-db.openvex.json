@@ -3,7 +3,7 @@
   "@id": "https://github.com/SimisRnD/simis-cms/docker/db/vex/simis-cms-db",
   "author": "SimIS Inc. (SimIS CMS maintainers)",
   "timestamp": "2026-08-18T10:00:00+00:00",
-  "version": 27,
+  "version": 28,
   "tooling": "tools/generate-db-vex.py",
   "statements": [
     {
@@ -2816,7 +2816,145 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "The flaw is in the MariaDB server's InnoDB storage engine, in wsrep_store_key_val_for_row(), which builds Galera write-set certification keys on a cluster node. The image ships no MariaDB server and so no InnoDB or Galera code: libmariadb3 is the client library with its client authentication plugins, and mariadb-common is a single configuration file. Both arrive only as dependencies of the PostGIS install's GDAL stack: GDAL's shared library (packaged as libgdal39 at the time of writing) is the sole installed package depending on libmariadb3 (and libmariadb3 the sole one depending on mariadb-common), and the only binaries linking libmariadb.so.3 are libgdal and postgis_raster, which is never created. The CVE record also lists the 10.11 line as affected only before 10.11.16, and the installed version is 10.11.19."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-119586"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The injection is in the .recover command of the sqlite3 command-line shell, which can print attacker-planted dot-commands from a crafted database for a second sqlite3 shell to run (upstream fix: ext/recover/sqlite3recover.c). The shell ships in Debian's sqlite3 package, which is not installed: there is no sqlite3 binary in the image, and libsqlite3-0 is the library alone, with none of the recovery extension's sqlite3_recover functions in it."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137717"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libgssapi-krb5-2"
+            },
+            {
+              "@id": "pkg:deb/debian/libk5crypto3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5-3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5support0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The stack exhaustion is in the KDC's own check_padata() in src/kdc/kdc_preauth.c, which krb5kdc runs over the pre-authentication elements of an AS-REQ; the upstream fix (krb5 commit cfe13f2e) caps their number there. The image has only MIT krb5's client libraries -- libkrb5-3, libgssapi-krb5-2, libk5crypto3 and libkrb5support0, pulled in by PostgreSQL, libpq, libcurl and libtirpc. The KDC (krb5-kdc), the admin server (krb5-admin-server) and the libraries only they use (libkdb5, libkadm5srv/libkadm5clnt and libgssrpc) are not installed, no Kerberos daemon or command-line tool is present, and none of their code is in the installed libraries."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-144603"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/postgresql-17-postgis-3"
+            },
+            {
+              "@id": "pkg:deb/debian/postgresql-17-postgis-3-scripts"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The integer overflow is in rt_raster_generate_new_band() in PostGIS's raster code, in versions before 3.7.0. The installed version is 3.7.0, which contains the upstream fix (PostGIS commit b76210d7): the band size is computed in size_t from 16-bit dimensions and checked before allocation. Scanners still report it because Debian tracks its own bookworm package (3.3.2) as unfixed, while this image installs PostGIS from PGDG. Independently, the function is reached only through the postgis_raster extension, which is never created: the database enables vector PostGIS only."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154197"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libcryptsetup12"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in opening a LUKS volume whose header has been crafted, where the header's cipher string can alter the device-mapper table, so it needs something to open a LUKS volume. Nothing in the image does. libcryptsetup12 is installed only as a dependency of the systemd package, itself a dependency of postgresql-common. The programs that link it are systemd's disk tools (such as systemd-cryptsetup and systemd-cryptenroll), and systemd is not running (PID 1 is postgres). libmount can also load it, but only to set up dm-verity for a mount given verity options, and it asks for the dm-verity format, not LUKS. Neither postgres nor postgis-3.so links libcryptsetup or libmount, the entrypoint opens no volume, the cryptsetup tool is not installed, there is no /etc/crypttab, and /etc/fstab has no entries. The server also runs as the postgres user with no effective capabilities, and device-mapper needs CAP_SYS_ADMIN."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154739"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The heap overflow is in SQLite's FTS5 full-text extension, fts5ExprNearIsMatch(), and needs an attacker who can run SQL that sets an FTS5 table's page size to 65536 and then issues a NEAR query. libsqlite3 is loaded into the database server through vector PostGIS: postgis-3.so links PROJ (libproj.so.25), which opens its coordinate-system database, /usr/share/proj/proj.db, with sqlite3_open_v2() to resolve CRS definitions. That is the only SQLite database the server opens. proj.db ships with the PROJ package and is owned by root, and PostGIS imports none of PROJ's functions that change where it looks for its database (proj_context_set_database_path, proj_context_set_search_paths), so no database user can point it at another file. The other installed packages depending on libsqlite3 are GDAL and libspatialite (loaded only by postgis_raster, which is never created), libnss3 (pulled in by GDAL's poppler) and gpg, which nothing runs at runtime. proj.db defines no FTS5 or other virtual tables (none among its 107 schema objects), and PROJ issues only its own fixed queries against it, none of them a MATCH query, so the FTS5 code never runs and no database user can create such a table. PostgreSQL's own full-text search (tsvector/tsquery) is unrelated code and does not use SQLite."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154740"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The heap overflow is in SQLite's FTS5 full-text extension, fts5MergePrefixLists(), and needs a malformed FTS5 index, from a crafted database file or attacker-run SQL, followed by a prefix MATCH query. libsqlite3 is loaded into the database server through vector PostGIS: postgis-3.so links PROJ (libproj.so.25), which opens its coordinate-system database, /usr/share/proj/proj.db, with sqlite3_open_v2() to resolve CRS definitions. That is the only SQLite database the server opens. proj.db ships with the PROJ package and is owned by root, and PostGIS imports none of PROJ's functions that change where it looks for its database (proj_context_set_database_path, proj_context_set_search_paths), so no database user can point it at another file. The other installed packages depending on libsqlite3 are GDAL and libspatialite (loaded only by postgis_raster, which is never created), libnss3 (pulled in by GDAL's poppler) and gpg, which nothing runs at runtime. proj.db defines no FTS5 or other virtual tables (none among its 107 schema objects), and PROJ issues only its own fixed queries against it, none of them a MATCH query, so the FTS5 code never runs. PostgreSQL's own full-text search (tsvector/tsquery) is unrelated code and does not use SQLite."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-91094"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/dpkg"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The directory traversal is in unpacking \"3.0 (quilt)\" Debian source packages, which is done by dpkg-source and the Dpkg::Source Perl modules. Those ship in dpkg-dev and libdpkg-perl, which are not installed: the image has no dpkg-source and no /usr/share/perl5/Dpkg. The installed dpkg package handles binary packages only."
     }
   ],
-  "last_updated": "2026-12-07T15:16:38+00:00"
+  "last_updated": "2026-12-21T18:49:40+00:00"
 }

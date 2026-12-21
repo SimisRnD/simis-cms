@@ -63,14 +63,15 @@ what was verified:
   - **libsqlite3 and libtiff** — triaged one CVE at a time, because PROJ does run their code:
     it reads its own `proj.db` through SQLite and would read GeoTIFF grids through libtiff.
     The FTS5 and session-extension flaws (CVE-2026-11822, -11824, -119373, -119374,
-    -119379) and the PixarLog flaw (CVE-2026-12912) are `vulnerable_code_not_in_execute_path`,
-    since PROJ never uses those features. CVE-2025-7458 (SQLite), CVE-2023-52355 and
+    -119379, -154739, -154740) and the PixarLog flaw (CVE-2026-12912) are
+    `vulnerable_code_not_in_execute_path`, since PROJ never uses those features. CVE-2025-7458 (SQLite), CVE-2023-52355 and
     CVE-2026-36849 (libtiff) are `vulnerable_code_cannot_be_controlled_by_adversary`: PROJ
     runs only its own SQL, and no TIFF exists on the image for it to read. Placing one needs
     file-write privileges that already amount to superuser. A new CVE in either library
     arrives as `under_investigation`.
-  - **Command-line tools** — CVE-2026-52490 (`tiffcrop`) and CVE-2026-12064 (the `curl` tool)
-    are `vulnerable_code_not_present`: neither tool is installed.
+  - **Command-line tools** — CVE-2026-52490 (`tiffcrop`), CVE-2026-12064 (the `curl` tool) and
+    CVE-2026-119586 (the `sqlite3` shell's `.recover`) are `vulnerable_code_not_present`: none of
+    these tools is installed.
 - **MariaDB client library** (libmariadb3, mariadb-common) — triaged one CVE at a time. Both
   packages are installed only because GDAL links the client library, and only
   `postgis_raster`, which is never created, loads GDAL. Flaws in the MariaDB or MySQL server
@@ -96,6 +97,16 @@ what was verified:
   malformed FlatGeobuf buffer) — this is PostGIS's native code, not the GDAL/OGR chain covered
   above, so it needed its own entry. The application never calls either function (a
   full-repository search finds zero references), so the vulnerable parser is never invoked.
+- **postgresql-\*-postgis-3(-scripts) / CVE-2026-144603** — `vulnerable_code_not_present`. The
+  raster integer overflow is fixed in PostGIS 3.7.0, the installed version. Scanners still report
+  it because Debian tracks its own, older bookworm package as unfixed, while this image installs
+  PostGIS from PGDG. The raster extension is never created either.
+- **dpkg / CVE-2026-91094** — `vulnerable_code_not_present`. The flaw is in unpacking Debian
+  *source* packages, which needs `dpkg-source` (dpkg-dev, libdpkg-perl); neither is installed.
+- **libcryptsetup12 / CVE-2026-154197** — `vulnerable_code_not_in_execute_path`. It needs
+  something to open a crafted LUKS volume. The library is here only because postgresql-common
+  depends on systemd, whose disk tools link it; systemd does not run, and the server never
+  loads the library.
 - **General-purpose OS utilities** (ncurses, gzip, util-linux, libldap, sysstat, libacl1) —
   triaged one CVE at a time, because the reasoning is per-flaw rather than per-package: the
   ncurses overflow is in the `infocmp` binary nothing here invokes; `gzip` runs only over the
@@ -122,9 +133,9 @@ what was verified:
   libraries are installed, and PostgreSQL links them. Flaws in the KDC, kadmind and the
   libraries only they use (libkdb5, libkadm5, libgssrpc) are `vulnerable_code_not_present`.
   CVE-2026-71199 (authentication indicators) is `vulnerable_code_not_in_execute_path`: it needs
-  a ticket decrypted with a keytab key, and there is no keytab. CVE-2026-107364 is in the KDC's
-  own request parsing, so `vulnerable_code_not_present`. CVE-2026-119079 is in libkrb5's shared
-  ASN.1 decoder but `vulnerable_code_not_in_execute_path`: the only untrusted Kerberos input is
+  a ticket decrypted with a keytab key, and there is no keytab. CVE-2026-107364 and
+  CVE-2026-137717 are in the KDC's own request handling, so `vulnerable_code_not_present`.
+  CVE-2026-119079 is in libkrb5's shared ASN.1 decoder but `vulnerable_code_not_in_execute_path`: the only untrusted Kerberos input is
   the token PostgreSQL passes to `gss_accept_sec_context()` for a GSSAPI encryption request,
   with no acceptor credential. With no keytab, the krb5 and SPNEGO acceptors stop at acquiring
   credentials before decoding it, and the GSS-API layer refuses IAKERB (not a default
