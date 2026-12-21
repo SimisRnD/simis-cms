@@ -617,6 +617,37 @@ CVE_POLICY = {
         "imports any session, changeset or rebaser function, so the session extension never "
         "runs.",
     ),
+    # Triaged 2026-12-21 against the image built from docker/db/Dockerfile (libsqlite3-0
+    # 3.40.1-2+deb12u2, libproj25 9.9.0). proj.db still has 107 schema objects, none virtual.
+    "CVE-2026-119586": (
+        NOT_PRESENT,
+        "The injection is in the .recover command of the sqlite3 command-line shell, which can "
+        "print attacker-planted dot-commands from a crafted database for a second sqlite3 shell to "
+        "run (upstream fix: ext/recover/sqlite3recover.c). The shell ships in Debian's sqlite3 "
+        "package, which is not installed: there is no sqlite3 binary in the image, and "
+        "libsqlite3-0 is the library alone, with none of the recovery extension's sqlite3_recover "
+        "functions in it.",
+    ),
+    "CVE-2026-154739": (
+        NOT_IN_PATH,
+        "The heap overflow is in SQLite's FTS5 full-text extension, fts5ExprNearIsMatch(), and "
+        "needs an attacker who can run SQL that sets an FTS5 table's page size to 65536 and then "
+        "issues a NEAR query. " + SQLITE_VIA_PROJ + " proj.db defines no FTS5 or other virtual "
+        "tables (none among its 107 schema objects), and PROJ issues only its own fixed queries "
+        "against it, none of them a MATCH query, so the FTS5 code never runs and no database user "
+        "can create such a table. PostgreSQL's own full-text search (tsvector/tsquery) is "
+        "unrelated code and does not use SQLite.",
+    ),
+    "CVE-2026-154740": (
+        NOT_IN_PATH,
+        "The heap overflow is in SQLite's FTS5 full-text extension, fts5MergePrefixLists(), and "
+        "needs a malformed FTS5 index, from a crafted database file or attacker-run SQL, followed "
+        "by a prefix MATCH query. " + SQLITE_VIA_PROJ + " proj.db defines no FTS5 or other "
+        "virtual tables (none among its 107 schema objects), and PROJ issues only its own fixed "
+        "queries against it, none of them a MATCH query, so the FTS5 code never runs. "
+        "PostgreSQL's own full-text search (tsvector/tsquery) is unrelated code and does not use "
+        "SQLite.",
+    ),
     # The statements below were written under the GDAL package rule, whose "never loaded" does
     # not hold for the libraries PROJ loads (see PROJ_LOADED). Re-triaged 2026-11-08; the
     # conclusions are unchanged except where a justification is now more precise.
@@ -727,6 +758,12 @@ CVE_POLICY = {
         "Probing this image with krb5, SPNEGO and IAKERB tokens carrying a 3,000-element "
         "SEQUENCE OF, each was refused for lack of credentials. This holds while the image "
         "has no Kerberos keytab.",
+    ),
+    "CVE-2026-137717": (
+        NOT_PRESENT,
+        "The stack exhaustion is in the KDC's own check_padata() in src/kdc/kdc_preauth.c, which "
+        "krb5kdc runs over the pre-authentication elements of an AS-REQ; the upstream fix (krb5 "
+        "commit cfe13f2e) caps their number there. " + KRB5_CLIENT_ONLY,
     ),
     "CVE-2026-71200": (
         NOT_PRESENT,
@@ -839,6 +876,39 @@ CVE_POLICY = {
         "Adding compressed init scripts from an untrusted source, replaying WAL or a base backup "
         "from an untrusted source, or running PostgreSQL's client tools over untrusted "
         "zstd-compressed input inside the container would void this claim.",
+    ),
+    # Triaged 2026-12-21 against the image built from docker/db/Dockerfile (dpkg 1.21.23,
+    # libcryptsetup12 2:2.6.1-4~deb12u2, postgresql-17-postgis-3 3.7.0+dfsg-3.pgdg12+1).
+    "CVE-2026-91094": (
+        NOT_PRESENT,
+        "The directory traversal is in unpacking \"3.0 (quilt)\" Debian source packages, which is "
+        "done by dpkg-source and the Dpkg::Source Perl modules. Those ship in dpkg-dev and "
+        "libdpkg-perl, which are not installed: the image has no dpkg-source and no "
+        "/usr/share/perl5/Dpkg. The installed dpkg package handles binary packages only.",
+    ),
+    "CVE-2026-154197": (
+        NOT_IN_PATH,
+        "The flaw is in opening a LUKS volume whose header has been crafted, where the header's "
+        "cipher string can alter the device-mapper table, so it needs something to open a LUKS "
+        "volume. Nothing in the image does. libcryptsetup12 is installed only as a dependency of "
+        "the systemd package, itself a dependency of postgresql-common. The programs that link it "
+        "are systemd's disk tools (such as systemd-cryptsetup and systemd-cryptenroll), and "
+        "systemd is not running (PID 1 is postgres). libmount can also load it, but only to set up "
+        "dm-verity for a mount given verity options, and it asks for the dm-verity format, not "
+        "LUKS. Neither postgres nor postgis-3.so links libcryptsetup or libmount, the entrypoint "
+        "opens no volume, the cryptsetup tool is not installed, there is no /etc/crypttab, and "
+        "/etc/fstab has no entries. The server also runs as the postgres user with no effective "
+        "capabilities, and device-mapper needs CAP_SYS_ADMIN.",
+    ),
+    "CVE-2026-144603": (
+        NOT_PRESENT,
+        "The integer overflow is in rt_raster_generate_new_band() in PostGIS's raster code, in "
+        "versions before 3.7.0. The installed version is 3.7.0, which contains the upstream fix "
+        "(PostGIS commit b76210d7): the band size is computed in size_t from 16-bit dimensions "
+        "and checked before allocation. Scanners still report it because Debian tracks its own "
+        "bookworm package (3.3.2) as unfixed, while this image installs PostGIS from PGDG. "
+        "Independently, the function is reached only through the postgis_raster extension, which "
+        "is never created: the database enables vector PostGIS only.",
     ),
 }
 

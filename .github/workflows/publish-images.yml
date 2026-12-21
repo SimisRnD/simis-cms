@@ -196,7 +196,7 @@ jobs:
       #     the whole tree rather than the specific jars hit so far, since any future
       #     dependency bump could introduce the same false positive in a different jar.
       - name: Scan for secrets in code and history
-        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
         with:
           path: ./
           base: ${{ steps.scan-range.outputs.base }}
@@ -208,7 +208,7 @@ jobs:
           # Dependabot updates the `uses:` ref above and cannot update a `with:` input, so the
           # two move together by hand; tools/check-trufflehog-pin.py fails the build if they
           # drift. Keep this equal to the version in the SHA comment above, with no "v".
-          version: "3.100.1"
+          version: "3.100.2"
           # The action already runs with --fail internally; adding it again in
           # extra_args trips its "flag 'fail' cannot be repeated" error.
           extra_args: --json --exclude-globs=lib/PROVENANCE.sha256,tools/tests/test_check_xml_well_formed.py,src/test/java/com/simisinc/platform/infrastructure/database/DatabasePropertiesTest.java,lib/**
@@ -307,7 +307,7 @@ jobs:
           exit-code: '0'
 
       - name: Publish the application scan results
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-simis-cms.sarif
           category: image-simis-cms
@@ -425,7 +425,7 @@ jobs:
           exit-code: '0'
 
       - name: Publish the database scan results
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-simis-cms-db.sarif
           category: image-simis-cms-db
@@ -476,7 +476,7 @@ jobs:
           exit-code: '0'
 
       - name: Publish the database triage feed
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: trivy-simis-cms-db-triage.sarif
           category: image-simis-cms-db-triage
