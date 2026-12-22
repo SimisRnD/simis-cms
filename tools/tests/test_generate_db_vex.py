@@ -220,7 +220,7 @@ def alerts_describing(statements):
         alert(s["vulnerability"]["name"], sc["@id"].rsplit("/", 1)[-1])
         for s in statements
         for p in s["products"]
-        for sc in p["subcomponents"]
+        for sc in p.get("subcomponents", [])
     ]
 
 
@@ -293,6 +293,16 @@ def test_a_cve_addendum_still_requires_every_package_to_be_covered(monkeypatch, 
     ])
     assert [s["status"] for s in got] == ["under_investigation"]
     assert gen.CVE_ADDENDUM[cve] not in got[0]["impact_statement"]
+
+
+def test_a_standalone_product_is_added_only_for_its_own_cve_and_package():
+    image = {"@id": gen.PRODUCT_PURL, "subcomponents": [
+        {"@id": "pkg:deb/debian/libsystemd0"}, {"@id": "pkg:deb/debian/libudev1"}]}
+    stmt = gen.build_statement("CVE-2026-16742", {"libudev1", "libsystemd0"})
+    assert stmt["products"] == [image, {"@id": "pkg:deb/debian/libudev1"}]
+    assert gen.statement_packages(stmt) == {"libudev1", "libsystemd0"}
+    assert len(gen.build_statement("CVE-2026-16742", {"libsystemd0"})["products"]) == 1
+    assert gen.build_statement("CVE-2099-0001", {"libudev1", "libsystemd0"})["products"] == [image]
 
 
 def test_libraries_proj_loads_are_kept_out_of_the_gdal_rule():

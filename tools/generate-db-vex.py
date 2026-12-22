@@ -966,6 +966,17 @@ PACKAGE_POLICY["libxml2"] = (NOT_IN_PATH, LIBXML2_REASON)
 PACKAGE_POLICY["libcurl4"] = (NOT_IN_PATH, CURL4_REASON)
 PACKAGE_POLICY["libssh2-1"] = (NOT_IN_PATH, LIBSSH2_REASON)
 
+# Packages which also need a product entry of their own for a CVE. Trivy applies an image-level
+# statement by walking from the package up its dependency graph to the image, and keeps the
+# finding if any path ends early. One path from libudev1 ends in the loop between
+# libdevmapper1.02.1 and dmsetup, which depend on each other, so the image-level statement never
+# reaches it. Trivy checks a package named as the product first, before it walks anything.
+# Only list a package here when the reason holds for the package itself, wherever it is installed:
+# libudev1 is a library with no systemd-homed code in it.
+STANDALONE_PRODUCTS = {
+    "CVE-2026-16742": {"libudev1"},
+}
+
 UNDER_INVESTIGATION_NOTE = (
     "General-purpose OS package. Not yet individually analysed for reachability in this "
     "image; no exploitability claim is made. Tracked for the next review."
@@ -1138,9 +1149,12 @@ def build_statement(cve, pkgs):
             reasons.append(why)
 
     subcomponents = [{"@id": package_purl(p)} for p in sorted(pkgs)]
+    products = [{"@id": PRODUCT_PURL, "subcomponents": subcomponents}]
+    products += [{"@id": package_purl(p)}
+                 for p in sorted(STANDALONE_PRODUCTS.get(cve, set()) & set(pkgs))]
     stmt = {
         "vulnerability": {"name": cve},
-        "products": [{"@id": PRODUCT_PURL, "subcomponents": subcomponents}],
+        "products": products,
     }
     # Only claim not_affected when EVERY affected package in this CVE is justified.
     if None in decisions or len(decisions) != 1:
