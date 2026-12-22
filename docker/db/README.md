@@ -219,7 +219,7 @@ now emits the bare form to match.
 statement by walking from the package up its dependency graph to the image, and keeps the finding
 if any path ends early. Packages that depend on each other, like `libdevmapper1.02.1` and
 `dmsetup`, make such a path, which is why `libudev1` kept CVE-2026-16742 after the other systemd
-packages were cleared. `STANDALONE_PRODUCTS` in the generator adds that package to the statement
+packages were cleared. `libc6` is in the same position. `STANDALONE_PRODUCTS` in the generator adds that package to the statement
 as a product of its own, which Trivy checks first. Use it only when the reason holds for the
 package itself, not just for how this image uses it.
 
