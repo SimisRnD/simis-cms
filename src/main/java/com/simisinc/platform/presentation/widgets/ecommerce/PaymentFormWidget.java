@@ -158,9 +158,9 @@ public class PaymentFormWidget extends GenericWidget {
     if ("Stripe".equalsIgnoreCase(service)) {
 
       // Check the Stripe client.js value
-      String stripeToken = context.getParameter("stripeToken");
+      String stripePaymentMethod = context.getParameter("stripePaymentMethod");
       try {
-        StripePaymentCommand.validateToken(cart, stripeToken);
+        StripePaymentCommand.validatePaymentMethod(cart, stripePaymentMethod);
       } catch (DataException e) {
         context.setErrorMessage(e.getMessage());
         return context;

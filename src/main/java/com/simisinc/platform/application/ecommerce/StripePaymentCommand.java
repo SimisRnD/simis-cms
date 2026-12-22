@@ -27,15 +27,15 @@ import com.stripe.exception.CardException;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Charge;
-import com.stripe.model.Token;
+import com.stripe.model.PaymentIntent;
+import com.stripe.model.PaymentMethod;
+import com.stripe.param.PaymentIntentCreateParams;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
-import java.util.HashMap;
-import java.util.Map;
 
 import static com.simisinc.platform.application.ecommerce.OrderStatusCommand.PAID;
 
@@ -48,6 +48,9 @@ import static com.simisinc.platform.application.ecommerce.OrderStatusCommand.PAI
 public class StripePaymentCommand {
 
   private static Log LOG = LogFactory.getLog(StripePaymentCommand.class);
+
+  private static final String PAYMENT_METHOD_PREFIX = "pm_";
+  private static final String STATUS_SUCCEEDED = "succeeded";
 
   public static void configureService() {
     // Set your secret key: remember to change this to your live secret key in production
@@ -65,26 +68,40 @@ public class StripePaymentCommand {
     }
   }
 
-  public static void validateToken(Cart cart, String tokenValue) throws DataException {
-    // https://stripe.com/docs/api/tokens/retrieve
+  /**
+   * Checks the payment method which Stripe.js created in the browser, and saves it to the cart
+   *
+   * @param cart
+   * @param paymentMethodId the Stripe PaymentMethod id (pm_...)
+   * @throws DataException
+   */
+  public static void validatePaymentMethod(Cart cart, String paymentMethodId) throws DataException {
+    if (!isPaymentMethodId(paymentMethodId)) {
+      throw new DataException("Please enter your card details");
+    }
+    // https://docs.stripe.com/api/payment_methods/retrieve
     try {
-      // Validate the token
+      // Validate the payment method
       configureService();
-      Token token = Token.retrieve(tokenValue);
+      PaymentMethod paymentMethod = PaymentMethod.retrieve(paymentMethodId);
       // Process the response
       Card card = null;
-      if ("card".equals(token.getType())) {
-        card = new Card(token.getCard());
+      if ("card".equals(paymentMethod.getType()) && paymentMethod.getCard() != null) {
+        card = new Card(paymentMethod.getCard());
       } else {
         card = new Card();
         card.setBrand("Payment to be processed by Stripe");
       }
       // Update the cart
-      CartCommand.savePaymentToken(cart, tokenValue, card);
+      CartCommand.savePaymentToken(cart, paymentMethodId, card);
     } catch (Exception e) {
       LOG.warn(e);
       throw new DataException("The payment service reported an error");
     }
+  }
+
+  private static boolean isPaymentMethodId(String value) {
+    return StringUtils.startsWith(value, PAYMENT_METHOD_PREFIX);
   }
 
   public static boolean chargeOrder(Order order) throws DataException {
@@ -119,6 +136,11 @@ public class StripePaymentCommand {
       throw new DataException("The card processor did not return a token to use");
     }
 
+    // A card token (tok_...) saved before this used PaymentIntents can no longer be charged
+    if (!isPaymentMethodId(order.getPaymentToken())) {
+      throw new DataException("Please enter your card details again");
+    }
+
     // Prepare for the new order status
     int statusId = OrderStatusCommand.retrieveStatusId(PAID);
     Customer customer = CustomerRepository.findById(order.getCustomerId());
@@ -126,63 +148,49 @@ public class StripePaymentCommand {
     // Make sure stripe is configured
     configureService();
 
-    // Prepare the charge request
+    // Prepare the payment request
     long stripeCentsAmount = order.getTotalAmount().multiply(new BigDecimal(100)).longValue();
     LOG.debug("Using stripe amount: " + stripeCentsAmount);
 
-    Map<String, Object> params = new HashMap<>();
-    params.put("amount", stripeCentsAmount);
-    params.put("currency", "usd");
-    //      params.put("description", "Example charge");
-    params.put("source", order.getPaymentToken());
-    // 10 chars, appears on statement after NAME* COSMETICS
-    //      params.put("statement_descriptor", "COSMETICS");
-
-    Map<String, String> metadata = new HashMap<>();
-    metadata.put("order_id", String.valueOf(order.getUniqueId()));
+    // https://docs.stripe.com/api/payment_intents/create
+    PaymentIntentCreateParams.Builder params = PaymentIntentCreateParams.builder()
+        .setAmount(stripeCentsAmount)
+        .setCurrency("usd")
+        .addAllowedPaymentMethodType(PaymentIntentCreateParams.AllowedPaymentMethodType.CARD)
+        .setPaymentMethod(order.getPaymentToken())
+        .setConfirm(true)
+        // The checkout has no step for the customer to authenticate with their bank (3D Secure), so
+        // fail the payment instead of leaving it unfinished
+        .setErrorOnRequiresAction(true)
+        .addExpand("latest_charge")
+        .putMetadata("order_id", String.valueOf(order.getUniqueId()));
     if (customer != null) {
-      metadata.put("customer_id", String.valueOf(customer.getUniqueId()));
+      params.putMetadata("customer_id", String.valueOf(customer.getUniqueId()));
     }
-    params.put("metadata", metadata);
 
     try {
-      // Make the charge request
+      // Make the payment request
       LOG.debug("Charging the customer...");
-      Charge charge = Charge.create(params);
-      if (charge.getLivemode() && charge.getPaid()) {
-        LOG.info("Charge paid for order: " + order.getId());
+      PaymentIntent paymentIntent = PaymentIntent.create(params.build());
+      if (!STATUS_SUCCEEDED.equals(paymentIntent.getStatus())) {
+        LOG.error("Payment was not completed: order = " + order.getId() + "; " + paymentIntent.getId() + " = "
+            + paymentIntent.getStatus());
+        throw new DataException("The payment was not completed");
       }
-      if (LOG.isDebugEnabled()) {
-        LOG.debug(charge.toString());
+      if (Boolean.TRUE.equals(paymentIntent.getLivemode())) {
+        LOG.info("Payment succeeded for order: " + order.getId());
       }
-      // The charge was successful, save the updated info
+      // The payment was successful, save the updated info
+      Charge charge = paymentIntent.getLatestChargeObject();
       order.setPaymentProcessor("stripe");
       order.setStatusId(statusId);
-      order.setChargeToken(charge.getId());
-      order.setLive(charge.getLivemode());
-      order.setPaid(charge.getPaid());
+      order.setChargeToken(charge != null ? charge.getId() : paymentIntent.getId());
+      order.setLive(Boolean.TRUE.equals(paymentIntent.getLivemode()));
+      order.setPaid(true);
       order.setPaymentDate(new Timestamp(System.currentTimeMillis()));
       order.setTotalPaid(order.getTotalAmount());
-      if (charge.getBillingDetails() != null && order.getBillingAddress() == null) {
-        Address billingAddress = new Address();
-        billingAddress.setCity(charge.getBillingDetails().getAddress().getCity());
-        billingAddress.setCountry(charge.getBillingDetails().getAddress().getCountry());
-        billingAddress.setPostalCode(charge.getBillingDetails().getAddress().getPostalCode());
-        billingAddress.setState(charge.getBillingDetails().getAddress().getState());
-        order.setBillingAddress(billingAddress);
-      }
-      if (charge.getPaymentMethodDetails() != null) {
-        Charge.PaymentMethodDetails paymentMethodDetails = charge.getPaymentMethodDetails();
-        if ("card".equals(paymentMethodDetails.getType())) {
-          Charge.PaymentMethodDetails.Card card = paymentMethodDetails.getCard();
-          if (card != null) {
-            order.setPaymentType("card");
-            order.setPaymentBrand(card.getBrand());
-            order.setPaymentLast4(card.getLast4());
-            order.setPaymentFingerprint(card.getFingerprint());
-            order.setPaymentCountry(card.getCountry());
-          }
-        }
+      if (charge != null) {
+        updateOrderFromCharge(order, charge);
       }
       // Update the order in the database
       if (OrderRepository.save(order) != null) {
@@ -211,6 +219,7 @@ public class StripePaymentCommand {
       // card_declined         The card was declined.
       // missing               There is no card on a customer that is being charged.
       // processing_error      An error occurred while processing the card.
+      // authentication_required  The bank requires the customer to authenticate (3D Secure).
 
       LOG.info("Card exception: order = " + order.getId() + "; " + e.getCode() + " = " + e.getParam());
 
@@ -226,6 +235,8 @@ public class StripePaymentCommand {
         errorMessage = "The card has expired";
       } else if ("card_declined".equals(errorCode)) {
         errorMessage = "The card was declined";
+      } else if ("authentication_required".equals(errorCode)) {
+        errorMessage = "The card requires extra verification from your bank, which is not supported here. Please use a different card";
       }
       throw new DataException(errorMessage);
     } catch (StripeException e) {
@@ -233,6 +244,28 @@ public class StripePaymentCommand {
       throw new DataException(e.getMessage());
     }
     return false;
+  }
+
+  private static void updateOrderFromCharge(Order order, Charge charge) {
+    if (charge.getBillingDetails() != null && charge.getBillingDetails().getAddress() != null
+        && order.getBillingAddress() == null) {
+      Address billingAddress = new Address();
+      billingAddress.setCity(charge.getBillingDetails().getAddress().getCity());
+      billingAddress.setCountry(charge.getBillingDetails().getAddress().getCountry());
+      billingAddress.setPostalCode(charge.getBillingDetails().getAddress().getPostalCode());
+      billingAddress.setState(charge.getBillingDetails().getAddress().getState());
+      order.setBillingAddress(billingAddress);
+    }
+    if (charge.getPaymentMethodDetails() != null && "card".equals(charge.getPaymentMethodDetails().getType())) {
+      Charge.PaymentMethodDetails.Card card = charge.getPaymentMethodDetails().getCard();
+      if (card != null) {
+        order.setPaymentType("card");
+        order.setPaymentBrand(card.getBrand());
+        order.setPaymentLast4(card.getLast4());
+        order.setPaymentFingerprint(card.getFingerprint());
+        order.setPaymentCountry(card.getCountry());
+      }
+    }
   }
 
   public static boolean refundPayment(Order order, BigDecimal amountToRefund) throws DataException {

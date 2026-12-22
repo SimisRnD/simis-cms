@@ -81,12 +81,12 @@
     }
   });
 
-  function stripeTokenHandler(token) {
+  function stripePaymentMethodHandler(paymentMethod) {
     var form = document.getElementById('payment-form');
     var hiddenInput = document.createElement('input');
     hiddenInput.setAttribute('type', 'hidden');
-    hiddenInput.setAttribute('name', 'stripeToken');
-    hiddenInput.setAttribute('value', token.id);
+    hiddenInput.setAttribute('name', 'stripePaymentMethod');
+    hiddenInput.setAttribute('value', paymentMethod.id);
     form.appendChild(hiddenInput);
     form.submit();
   }
@@ -97,15 +97,15 @@
     var button = document.getElementById('stripeSubmitButton');
     button.disabled = true;
     button.textContent = 'Processing…';
-    stripe.createToken(card).then(function (result) {
+    stripe.createPaymentMethod({type: 'card', card: card}).then(function (result) {
       if (result.error) {
         var errorElement = document.getElementById('card-errors');
         errorElement.textContent = result.error.message;
         button.disabled = false;
         button.textContent = 'Save & Continue';
       } else {
-        // Send the token to your server.
-        stripeTokenHandler(result.token);
+        // Send the payment method id to the server
+        stripePaymentMethodHandler(result.paymentMethod);
       }
     });
   });
