@@ -38,13 +38,30 @@ public class Card extends Entity {
   public Card() {
   }
 
-  public Card(com.stripe.model.Card card) {
-    brand = card.getBrand();
+  public Card(com.stripe.model.PaymentMethod.Card card) {
+    brand = brandLabel(card.getBrand());
     last4 = card.getLast4();
     expMonth = card.getExpMonth();
     expYear = card.getExpYear();
     country = card.getCountry();
     fingerprint = card.getFingerprint();
+  }
+
+  /** Stripe reports a payment method's brand as a code, like "visa", which is shown to the customer */
+  private static String brandLabel(String code) {
+    if (code == null) {
+      return null;
+    }
+    return switch (code) {
+      case "visa" -> "Visa";
+      case "mastercard" -> "Mastercard";
+      case "amex" -> "American Express";
+      case "discover" -> "Discover";
+      case "diners" -> "Diners Club";
+      case "jcb" -> "JCB";
+      case "unionpay" -> "UnionPay";
+      default -> "Card";
+    };
   }
 
   public Long getId() {
