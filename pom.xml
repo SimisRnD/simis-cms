@@ -109,7 +109,7 @@
          to okhttp-jvm), so the jar Maven resolves cannot be vendored into the WAR.
          Revisit: switch the dependency to okhttp-jvm, or Square shipping its own client. -->
     <okhttp.version>4.12.1</okhttp.version>
-    <stripe.version>34.2.0</stripe.version>
+    <stripe.version>35.0.0</stripe.version>
     <testcontainers.version>1.21.4</testcontainers.version>
     <thymeleaf.version>3.1.7.RELEASE</thymeleaf.version>
     <timeago.version>4.3.0</timeago.version>

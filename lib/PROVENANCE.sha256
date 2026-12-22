@@ -75,7 +75,7 @@ a693e62c16ae1ab027b5b67ca9f6fe8d47a366d30c2724ade3bd2be02adc8dd1  lib/build/rome
 892898ff13b0cfda5f0bf689eb33b7c00c853b2531fcd4fe20fe5302d37981d8  lib/build/square/okio-3.17.0.jar
 3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73  lib/build/square/okio-jvm-3.17.0.jar
 baa49c37698f9b1686beb00d0fc7fd324936ba393b9735be1b1eba225ebd418e  lib/build/square/square-24.0.0.20220921.jar
-7eb90bb52de8c7a4a302cd45dbad44313219481f0791d8e671e941300b9cad78  lib/build/stripe/stripe-java-34.2.0.jar
+189680447035a99b0af69732eb13ee6f0884e3891e35718b478da5ae99c9c143  lib/build/stripe/stripe-java-35.0.0.jar
 8e85ebd7cd6a3e894c8745fe30779943c1d0a6214201f9a053238fc82e9893fa  lib/build/thymeleaf/attoparser-2.0.10.RELEASE.jar
 1620478adc5f4d2eccd356e59513c270f1508bed53ce75deffb3107b7b43db2c  lib/build/thymeleaf/javassist-3.33.0-GA.jar
 9929910f6352a6bbc188e945ca88342964b55a1b956296bf65df55565b45f0e8  lib/build/thymeleaf/ognl-3.4.17.jar
