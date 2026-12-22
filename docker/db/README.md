@@ -215,6 +215,14 @@ that was never passed. Both qualifiers were removed by hand once the gate proved
 not match — the subcomponent in `52718205`, the product in `4a2bde1e` — and the generator
 now emits the bare form to match.
 
+**A statement can match most of its packages and miss one.** Trivy applies an image-level
+statement by walking from the package up its dependency graph to the image, and keeps the finding
+if any path ends early. Packages that depend on each other, like `libdevmapper1.02.1` and
+`dmsetup`, make such a path, which is why `libudev1` kept CVE-2026-16742 after the other systemd
+packages were cleared. `STANDALONE_PRODUCTS` in the generator adds that package to the statement
+as a product of its own, which Trivy checks first. Use it only when the reason holds for the
+package itself, not just for how this image uses it.
+
 **Verify a regeneration actually suppresses something.** A VEX that matches nothing fails
 silently, so scan with it before committing it; the run below must report *fewer* findings
 than the same scan with no `--vex` at all:

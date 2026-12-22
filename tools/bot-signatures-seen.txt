@@ -1534,3 +1534,5 @@ ScooterZA
 SeltzSitemapFetcher
 Shareaholic
 WordPress\.com;
+metricsmine\/
+ScanMySEO\/
