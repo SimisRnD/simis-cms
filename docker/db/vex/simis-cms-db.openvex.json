@@ -3,7 +3,7 @@
   "@id": "https://github.com/SimisRnD/simis-cms/docker/db/vex/simis-cms-db",
   "author": "SimIS Inc. (SimIS CMS maintainers)",
   "timestamp": "2026-08-18T10:00:00+00:00",
-  "version": 28,
+  "version": 30,
   "tooling": "tools/generate-db-vex.py",
   "statements": [
     {
@@ -1329,6 +1329,9 @@
               "@id": "pkg:deb/debian/systemd-timesyncd"
             }
           ]
+        },
+        {
+          "@id": "pkg:deb/debian/libudev1"
         }
       ],
       "status": "not_affected",
@@ -2954,7 +2957,100 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "The directory traversal is in unpacking \"3.0 (quilt)\" Debian source packages, which is done by dpkg-source and the Dpkg::Source Perl modules. Those ship in dpkg-dev and libdpkg-perl, which are not installed: the image has no dpkg-source and no /usr/share/perl5/Dpkg. The installed dpkg package handles binary packages only."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111124"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libcfitsio10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Present only as a transitive dependency of the PostGIS package's GDAL stack. The database enables vector PostGIS only (`CREATE EXTENSION postgis`); postgis_raster is never created, so GDAL's raster/image decoders, its remote-dataset (curl/ssh2) drivers and its embedded SQLite/HDF5/XML readers are never loaded or reachable from SQL. The out-of-bounds read is in CFITSIO's tile-decompression code (imcompress.c), reached only when a program reads pixels from a crafted compressed FITS image. libcfitsio10 arrives only as a dependency of GDAL, for its FITS raster driver, which postgis_raster alone could load; nothing in this image opens a FITS file."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111125"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libcfitsio10"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Present only as a transitive dependency of the PostGIS package's GDAL stack. The database enables vector PostGIS only (`CREATE EXTENSION postgis`); postgis_raster is never created, so GDAL's raster/image decoders, its remote-dataset (curl/ssh2) drivers and its embedded SQLite/HDF5/XML readers are never loaded or reachable from SQL. The out-of-bounds read is in CFITSIO's HCOMPRESS tile decoder (fits_hdecompress.c), reached only when a program reads pixels from a crafted compressed FITS image. libcfitsio10 arrives only as a dependency of GDAL, for its FITS raster driver, which postgis_raster alone could load; nothing in this image opens a FITS file."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-144713"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libgssapi-krb5-2"
+            },
+            {
+              "@id": "pkg:deb/debian/libk5crypto3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5-3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5support0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The flaw is in the auth_to_local rules libkrb5 uses to turn a Kerberos principal into a local account name (src/lib/krb5/os/localauth*.c; upstream fix krb5 commit 944dcae7), so it is in the installed libkrb5-3, but nothing in the image calls that mapping. PostgreSQL is the only Kerberos user, and it reads the client's name with gss_display_name() and maps it with its own pg_ident.conf; neither the server, libpq nor any other program in the image refers to krb5_aname_to_localname, krb5_kuserok, gss_localname or gss_userok. The flaw also needs auth_to_local rules and a trusted second realm, and the image has no krb5.conf and no keytab."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-146838"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libc-bin"
+            },
+            {
+              "@id": "pkg:deb/debian/libc-l10n"
+            },
+            {
+              "@id": "pkg:deb/debian/libc6"
+            },
+            {
+              "@id": "pkg:deb/debian/locales"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:deb/debian/libc6"
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The fault is a wrong MB_CUR_MAX in the CP1255 and CP1258 character maps, which only takes effect in a compiled locale that uses one of them; the upstream fix (glibc commit 622b721b) changes only those two source files. The one such locale glibc supports is yi_US, and it is not compiled in this image: `locale -a` lists only C, C.utf8, en_US.utf8 and POSIX, and the server runs in en_US.utf8. The locales package does carry the character map sources, but they do nothing until someone builds a locale from them."
     }
   ],
-  "last_updated": "2026-12-21T18:49:40+00:00"
+  "last_updated": "2026-12-22T16:25:44+00:00"
 }

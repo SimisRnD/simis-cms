@@ -737,6 +737,28 @@ CVE_POLICY = {
         "(mTLS) options change. " + CURL_NO_TRANSFERS,
     ),
     # MIT krb5, triaged 2026-11-19.
+    # MIT krb5, triaged 2026-12-22.
+    "CVE-2026-144713": (
+        NOT_IN_PATH,
+        "The flaw is in the auth_to_local rules libkrb5 uses to turn a Kerberos principal into a "
+        "local account name (src/lib/krb5/os/localauth*.c; upstream fix krb5 commit 944dcae7), "
+        "so it is in the installed libkrb5-3, but nothing in the image calls that mapping. "
+        "PostgreSQL is the only Kerberos user, and it reads the client's name with "
+        "gss_display_name() and maps it with its own pg_ident.conf; neither the server, libpq "
+        "nor any other program in the image refers to krb5_aname_to_localname, krb5_kuserok, "
+        "gss_localname or gss_userok. The flaw also needs auth_to_local rules and a trusted "
+        "second realm, and the image has no krb5.conf and no keytab.",
+    ),
+    # GNU C Library, triaged 2026-12-22.
+    "CVE-2026-146838": (
+        NOT_IN_PATH,
+        "The fault is a wrong MB_CUR_MAX in the CP1255 and CP1258 character maps, which only "
+        "takes effect in a compiled locale that uses one of them; the upstream fix (glibc commit "
+        "622b721b) changes only those two source files. The one such locale glibc supports is "
+        "yi_US, and it is not compiled in this image: `locale -a` lists only C, C.utf8, "
+        "en_US.utf8 and POSIX, and the server runs in en_US.utf8. The locales package does carry "
+        "the character map sources, but they do nothing until someone builds a locale from them.",
+    ),
     "CVE-2026-107364": (
         NOT_PRESENT,
         "The read overrun is in the KDC's own fetch_asn1_field() in src/kdc/kdc_util.c, which "
@@ -941,6 +963,18 @@ CVE_ADDENDUM = {
         "its FITS raster driver, which postgis_raster alone could load; nothing in this image "
         "opens a FITS file."
     ),
+    "CVE-2026-111124": (
+        "The out-of-bounds read is in CFITSIO's tile-decompression code (imcompress.c), reached "
+        "only when a program reads pixels from a crafted compressed FITS image. libcfitsio10 "
+        "arrives only as a dependency of GDAL, for its FITS raster driver, which postgis_raster "
+        "alone could load; nothing in this image opens a FITS file."
+    ),
+    "CVE-2026-111125": (
+        "The out-of-bounds read is in CFITSIO's HCOMPRESS tile decoder (fits_hdecompress.c), "
+        "reached only when a program reads pixels from a crafted compressed FITS image. "
+        "libcfitsio10 arrives only as a dependency of GDAL, for its FITS raster driver, which "
+        "postgis_raster alone could load; nothing in this image opens a FITS file."
+    ),
     "CVE-2026-84450": (
         "Upstream places the affected range at libheif 1.19.0 through 1.23.2; the installed "
         "libheif1 is 1.15.1-1+deb12u1, which predates it. Independently, libheif is reached only "
@@ -965,6 +999,19 @@ PACKAGE_POLICY["libxml2"] = (NOT_IN_PATH, LIBXML2_REASON)
 # has to be read on its own and arrives as under_investigation until it is.
 PACKAGE_POLICY["libcurl4"] = (NOT_IN_PATH, CURL4_REASON)
 PACKAGE_POLICY["libssh2-1"] = (NOT_IN_PATH, LIBSSH2_REASON)
+
+# Packages which also need a product entry of their own for a CVE. Trivy applies an image-level
+# statement by walking from the package up its dependency graph to the image, and keeps the
+# finding if any path ends early. libdevmapper1.02.1 and dmsetup depend on each other, and one path
+# from each package below ends in that loop, so an image-level statement never clears it. Trivy
+# checks a package named as the product first, before it walks anything.
+# Only list a package here when the reason holds for the package itself, wherever it is installed:
+# libudev1 is a library with no systemd-homed code in it, and libc6 carries neither the faulty
+# character maps (they are in locales) nor a locale compiled from them.
+STANDALONE_PRODUCTS = {
+    "CVE-2026-146838": {"libc6"},
+    "CVE-2026-16742": {"libudev1"},
+}
 
 UNDER_INVESTIGATION_NOTE = (
     "General-purpose OS package. Not yet individually analysed for reachability in this "
@@ -1138,9 +1185,12 @@ def build_statement(cve, pkgs):
             reasons.append(why)
 
     subcomponents = [{"@id": package_purl(p)} for p in sorted(pkgs)]
+    products = [{"@id": PRODUCT_PURL, "subcomponents": subcomponents}]
+    products += [{"@id": package_purl(p)}
+                 for p in sorted(STANDALONE_PRODUCTS.get(cve, set()) & set(pkgs))]
     stmt = {
         "vulnerability": {"name": cve},
-        "products": [{"@id": PRODUCT_PURL, "subcomponents": subcomponents}],
+        "products": products,
     }
     # Only claim not_affected when EVERY affected package in this CVE is justified.
     if None in decisions or len(decisions) != 1:

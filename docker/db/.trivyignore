@@ -8,22 +8,7 @@
 # its line here. A lapsed expiry re-fails the publish gate on the next run --
 # deliberately, so triage cannot be forgotten silently.
 #
-# CVE-2026-16742 exp:2026-12-31
-#   systemd-homed (not installed in this image). NOT pending triage: the VEX document carries a
-#   not_affected statement for it (vulnerable_code_not_present, CVE_POLICY), added 2026-09-27.
-#   This line exists because Trivy cannot apply that statement to one of the five packages.
-#   Verified against the published image (simis-cms-db@sha256:39d6544d..., Trivy 0.73.0): the
-#   statement suppresses libsystemd-shared, libsystemd0, systemd and systemd-timesyncd but never
-#   libudev1 -- not when libudev1 is listed alone, and not even with a product-level statement
-#   carrying no subcomponents at all, which suppresses the other four. Listing libsystemd0 alone
-#   suppresses exactly libsystemd0, so the statement form is right; Trivy's VEX matching simply
-#   never reaches libudev1 here (its dependency-graph path to the image root, most likely).
-#
-#   To resolve: after a Trivy upgrade, scan with the VEX and without this line
-#   (trivy image --scanners vuln --severity CRITICAL,HIGH --vex docker/db/vex/simis-cms-db.openvex.json
-#   <image>); if CVE-2026-16742 no longer appears, delete this entry. The expiry is a re-check
-#   date for that, not a triage deadline.
-CVE-2026-16742 exp:2026-12-31
+# There are no active entries.
 
 # Previously cleared:
 #   - the 7 CVEs pending as of 2026-07-23 were triaged not_affected
@@ -37,7 +22,9 @@ CVE-2026-16742 exp:2026-12-31
 #     reviewed policy basis (GDAL_CHAIN, CVE_POLICY, PACKAGE_POLICY["libxml2"]) once the
 #     generator could merge the alert feed instead of rebuilding from it (PR #2056), and
 #     removed from here. CVE-2026-16742 (systemd-homed) got its not_affected statement the same
-#     day but keeps a line above, because Trivy cannot apply it to libudev1
+#     day but kept a line here until 2026-12-22, because Trivy did not apply it to libudev1.
+#     Naming libudev1 as a product of its own in the statement fixed that (STANDALONE_PRODUCTS
+#     in tools/generate-db-vex.py)
 #   - CVE-2026-76642, -78408, -78409 and -78410 (util-linux), entered 2026-09-03 to unblock
 #     the gate, were assessed individually on 2026-09-27 against the published image and the
 #     upstream v2.38.1 source: 76642 and 78408 vulnerable_code_not_present (the hook framework
