@@ -263,6 +263,13 @@ each dropped CVE is genuinely gone rather than merely quieter.
 as Debian releases fixes the image adopts them automatically and the alert count
 falls with no code change.
 
+### New CVEs are found daily
+
+`image-cve-watch.yml` scans the published images every day with the same settings as the
+publish gates. When something new would fail the next publish it opens an issue, "New CVEs will
+fail the next image publish", and closes it once a scan is clean. Triage the findings as described
+above; the issue only gives early notice.
+
 ### Re-check locally
 
 ```sh
