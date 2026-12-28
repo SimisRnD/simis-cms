@@ -196,7 +196,7 @@ jobs:
       #     the whole tree rather than the specific jars hit so far, since any future
       #     dependency bump could introduce the same false positive in a different jar.
       - name: Scan for secrets in code and history
-        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
         with:
           path: ./
           base: ${{ steps.scan-range.outputs.base }}
@@ -208,7 +208,7 @@ jobs:
           # Dependabot updates the `uses:` ref above and cannot update a `with:` input, so the
           # two move together by hand; tools/check-trufflehog-pin.py fails the build if they
           # drift. Keep this equal to the version in the SHA comment above, with no "v".
-          version: "3.100.2"
+          version: "3.101.0"
           # The action already runs with --fail internally; adding it again in
           # extra_args trips its "flag 'fail' cannot be repeated" error.
           extra_args: --json --exclude-globs=lib/PROVENANCE.sha256,tools/tests/test_check_xml_well_formed.py,src/test/java/com/simisinc/platform/infrastructure/database/DatabasePropertiesTest.java,lib/**
@@ -262,7 +262,7 @@ jobs:
       # subject it presented -- compare that against the credential rather than guessing.
       - name: Sign in to Azure (OIDC)
         if: env.ACR_REGISTRY != ''
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
