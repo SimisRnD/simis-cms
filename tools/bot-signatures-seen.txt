@@ -1536,3 +1536,9 @@ Shareaholic
 WordPress\.com;
 metricsmine\/
 ScanMySEO\/
+GeordyBot\/
+Inline-Check\/
+Linkup-User
+MistralAI-Index
+Parsebot\/
+site-monitor(-scan)?\/
