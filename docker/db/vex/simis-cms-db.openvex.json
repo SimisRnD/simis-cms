@@ -3,7 +3,7 @@
   "@id": "https://github.com/SimisRnD/simis-cms/docker/db/vex/simis-cms-db",
   "author": "SimIS Inc. (SimIS CMS maintainers)",
   "timestamp": "2026-08-18T10:00:00+00:00",
-  "version": 30,
+  "version": 31,
   "tooling": "tools/generate-db-vex.py",
   "statements": [
     {
@@ -3050,7 +3050,100 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "The fault is a wrong MB_CUR_MAX in the CP1255 and CP1258 character maps, which only takes effect in a compiled locale that uses one of them; the upstream fix (glibc commit 622b721b) changes only those two source files. The one such locale glibc supports is yi_US, and it is not compiled in this image: `locale -a` lists only C, C.utf8, en_US.utf8 and POSIX, and the server runs in en_US.utf8. The locales package does carry the character map sources, but they do nothing until someone builds a locale from them."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-144715"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libgssapi-krb5-2"
+            },
+            {
+              "@id": "pkg:deb/debian/libk5crypto3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5-3"
+            },
+            {
+              "@id": "pkg:deb/debian/libkrb5support0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The overflow is in krb5_dbe_def_encrypt_key_data() in libkdb5 (src/lib/kdb/encrypt_key.c; upstream fix krb5 commit ed42e81d), which the KDC and kadmind use to store a key in the Kerberos database. The image has only MIT krb5's client libraries -- libkrb5-3, libgssapi-krb5-2, libk5crypto3 and libkrb5support0, pulled in by PostgreSQL, libpq, libcurl and libtirpc. The KDC (krb5-kdc), the admin server (krb5-admin-server) and the libraries only they use (libkdb5, libkadm5srv/libkadm5clnt and libgssrpc) are not installed, no Kerberos daemon or command-line tool is present, and none of their code is in the installed libraries."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-149235"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libnss3"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The race condition is in how NSS's TLS code (libssl3.so, lib/ssl/ssl3con.c and tls13con.c) sends records during a TLS 1.3 key update, so it needs a program holding an NSS TLS connection. Nothing here does. libnss3 is installed only as a dependency of poppler (libpoppler126), itself a dependency of GDAL for its PDF driver, and poppler's is the only library outside NSS itself that links it. GDAL is loaded only by postgis_raster, which is never created; neither the postgres binary nor postgis-3.so links NSS, poppler or GDAL, and PostgreSQL's TLS uses OpenSSL."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-155199"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/gdal-data"
+            },
+            {
+              "@id": "pkg:deb/debian/gdal-plugins"
+            },
+            {
+              "@id": "pkg:deb/debian/libgdal39"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Present only as a transitive dependency of the PostGIS package's GDAL stack. The database enables vector PostGIS only (`CREATE EXTENSION postgis`); postgis_raster is never created, so GDAL's raster/image decoders, its remote-dataset (curl/ssh2) drivers and its embedded SQLite/HDF5/XML readers are never loaded or reachable from SQL. The out-of-bounds write is in EHgetmetavalue() in GDAL's HDF4 raster driver (frmts/hdf4/hdf-eos/EHapi.c), reached only by opening a crafted HDF4-EOS file; nothing in this image opens one, and GDAL's command-line tools are not installed."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-159352"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/gdal-data"
+            },
+            {
+              "@id": "pkg:deb/debian/gdal-plugins"
+            },
+            {
+              "@id": "pkg:deb/debian/libgdal39"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Present only as a transitive dependency of the PostGIS package's GDAL stack. The database enables vector PostGIS only (`CREATE EXTENSION postgis`); postgis_raster is never created, so GDAL's raster/image decoders, its remote-dataset (curl/ssh2) drivers and its embedded SQLite/HDF5/XML readers are never loaded or reachable from SQL. The overflow is in NCDFGet1DVar() in GDAL's netCDF driver (frmts/netcdf/netcdfdataset.cpp), reached only by opening a crafted netCDF file; nothing in this image opens one, and GDAL's command-line tools are not installed."
     }
   ],
-  "last_updated": "2026-12-22T16:25:44+00:00"
+  "last_updated": "2026-12-28T14:33:14+00:00"
 }

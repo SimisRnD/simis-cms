@@ -749,6 +749,24 @@ CVE_POLICY = {
         "gss_localname or gss_userok. The flaw also needs auth_to_local rules and a trusted "
         "second realm, and the image has no krb5.conf and no keytab.",
     ),
+    # MIT krb5, triaged 2026-12-28.
+    "CVE-2026-144715": (
+        NOT_PRESENT,
+        "The overflow is in krb5_dbe_def_encrypt_key_data() in libkdb5 (src/lib/kdb/encrypt_key.c; "
+        "upstream fix krb5 commit ed42e81d), which the KDC and kadmind use to store a key in the "
+        "Kerberos database. " + KRB5_CLIENT_ONLY,
+    ),
+    # NSS, triaged 2026-12-28.
+    "CVE-2026-149235": (
+        NOT_IN_PATH,
+        "The race condition is in how NSS's TLS code (libssl3.so, lib/ssl/ssl3con.c and "
+        "tls13con.c) sends records during a TLS 1.3 key update, so it needs a program holding an "
+        "NSS TLS connection. Nothing here does. libnss3 is installed "
+        "only as a dependency of poppler (libpoppler126), itself a dependency of GDAL for its PDF "
+        "driver, and poppler's is the only library outside NSS itself that links it. GDAL is "
+        "loaded only by postgis_raster, which is never created; neither the postgres binary nor "
+        "postgis-3.so links NSS, poppler or GDAL, and PostgreSQL's TLS uses OpenSSL.",
+    ),
     # GNU C Library, triaged 2026-12-22.
     "CVE-2026-146838": (
         NOT_IN_PATH,
@@ -974,6 +992,16 @@ CVE_ADDENDUM = {
         "reached only when a program reads pixels from a crafted compressed FITS image. "
         "libcfitsio10 arrives only as a dependency of GDAL, for its FITS raster driver, which "
         "postgis_raster alone could load; nothing in this image opens a FITS file."
+    ),
+    "CVE-2026-155199": (
+        "The out-of-bounds write is in EHgetmetavalue() in GDAL's HDF4 raster driver "
+        "(frmts/hdf4/hdf-eos/EHapi.c), reached only by opening a crafted HDF4-EOS file; nothing "
+        "in this image opens one, and GDAL's command-line tools are not installed."
+    ),
+    "CVE-2026-159352": (
+        "The overflow is in NCDFGet1DVar() in GDAL's netCDF driver "
+        "(frmts/netcdf/netcdfdataset.cpp), reached only by opening a crafted netCDF file; nothing "
+        "in this image opens one, and GDAL's command-line tools are not installed."
     ),
     "CVE-2026-84450": (
         "Upstream places the affected range at libheif 1.19.0 through 1.23.2; the installed "
