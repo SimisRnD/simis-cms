@@ -3,7 +3,7 @@
   "@id": "https://github.com/SimisRnD/simis-cms/docker/db/vex/simis-cms-db",
   "author": "SimIS Inc. (SimIS CMS maintainers)",
   "timestamp": "2026-08-18T10:00:00+00:00",
-  "version": 31,
+  "version": 32,
   "tooling": "tools/generate-db-vex.py",
   "statements": [
     {
@@ -3143,7 +3143,25 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "Present only as a transitive dependency of the PostGIS package's GDAL stack. The database enables vector PostGIS only (`CREATE EXTENSION postgis`); postgis_raster is never created, so GDAL's raster/image decoders, its remote-dataset (curl/ssh2) drivers and its embedded SQLite/HDF5/XML readers are never loaded or reachable from SQL. The overflow is in NCDFGet1DVar() in GDAL's netCDF driver (frmts/netcdf/netcdfdataset.cpp), reached only by opening a crafted netCDF file; nothing in this image opens one, and GDAL's command-line tools are not installed."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-159452"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/simis-cms-db",
+          "subcomponents": [
+            {
+              "@id": "pkg:deb/debian/libsqlite3-0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The heap overflow is in SQLite's FTS5 full-text extension, fts5PoslistFilterCallback() (upstream fix: SQLite commit fce5d438), and needs a malformed FTS5 index, from a crafted database file or attacker-run SQL, followed by a column-filtered MATCH query. libsqlite3 is loaded into the database server through vector PostGIS: postgis-3.so links PROJ (libproj.so.25), which opens its coordinate-system database, /usr/share/proj/proj.db, with sqlite3_open_v2() to resolve CRS definitions. That is the only SQLite database the server opens. proj.db ships with the PROJ package and is owned by root, and PostGIS imports none of PROJ's functions that change where it looks for its database (proj_context_set_database_path, proj_context_set_search_paths), so no database user can point it at another file. The other installed packages depending on libsqlite3 are GDAL and libspatialite (loaded only by postgis_raster, which is never created), libnss3 (pulled in by GDAL's poppler) and gpg, which nothing runs at runtime. proj.db defines no FTS5 or other virtual tables (none among its 107 schema objects), and PROJ issues only its own fixed queries against it, none of them a MATCH query, so the FTS5 code never runs. PostgreSQL's own full-text search (tsvector/tsquery) is unrelated code and does not use SQLite."
     }
   ],
-  "last_updated": "2026-12-28T14:33:14+00:00"
+  "last_updated": "2026-12-31T16:25:03+00:00"
 }
