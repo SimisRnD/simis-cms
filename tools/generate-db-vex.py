@@ -648,6 +648,18 @@ CVE_POLICY = {
         "PostgreSQL's own full-text search (tsvector/tsquery) is unrelated code and does not use "
         "SQLite.",
     ),
+    # Triaged 2026-12-31. The SQLITE_VIA_PROJ facts were re-checked against an image built from
+    # docker/db/Dockerfile on 2026-12-21, which has the same versions of all three packages.
+    "CVE-2026-159452": (
+        NOT_IN_PATH,
+        "The heap overflow is in SQLite's FTS5 full-text extension, fts5PoslistFilterCallback() "
+        "(upstream fix: SQLite commit fce5d438), and needs a malformed FTS5 index, from a crafted "
+        "database file or attacker-run SQL, followed by a column-filtered MATCH query. "
+        + SQLITE_VIA_PROJ + " proj.db defines no FTS5 or other virtual tables (none among its "
+        "107 schema objects), and PROJ issues only its own fixed queries against it, none of "
+        "them a MATCH query, so the FTS5 code never runs. PostgreSQL's own full-text search "
+        "(tsvector/tsquery) is unrelated code and does not use SQLite.",
+    ),
     # The statements below were written under the GDAL package rule, whose "never loaded" does
     # not hold for the libraries PROJ loads (see PROJ_LOADED). Re-triaged 2026-11-08; the
     # conclusions are unchanged except where a justification is now more precise.
